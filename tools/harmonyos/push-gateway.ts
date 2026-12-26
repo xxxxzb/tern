@@ -5,6 +5,7 @@ interface Provider {
   clientId: string;
   bundle: string;
   category: string;
+  testMessage?: boolean;
 }
 
 interface Device {
@@ -21,7 +22,6 @@ interface Notice {
   sealed: string;
 }
 
-// Called by apps/push after authenticating the grant and looking up its device.
 export async function deliverHarmony(
   provider: Provider, device: Device, grant: string, notice: Notice,
   sendAuthorized: (url: string, headers: Record<string, string>, body: string) => Promise<Response>,
@@ -54,7 +54,10 @@ export async function deliverHarmony(
       },
     },
     target: { token },
-    pushOptions: { ttl: Math.min(notice.ttl_s, urgent ? 3600 : 600) },
+    pushOptions: {
+      ttl: Math.min(notice.ttl_s, urgent ? 3600 : 600),
+      ...(provider.testMessage ? { testMessage: true } : {}),
+    },
   };
   try {
     const response = await sendAuthorized(`https://push-api.cloud.huawei.com/${path}`,
