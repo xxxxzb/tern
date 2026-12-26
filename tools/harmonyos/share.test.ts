@@ -76,6 +76,22 @@ beforeEach(() => {
   for (const effect of [open, close, receive, failure, openUrl, clicked]) effect.mockClear();
 });
 
+test('system recovery cannot replay a QR link, shortcut, notification or image grant', async () => {
+  const ability = new EntryAbility();
+  const recovery = { launchReason: 3, launchReasonMessage: 'ReasonMessage_Notification' };
+  ability.onCreate({ uri: 'tern://pair?expired' }, recovery);
+  ability.onNewWant({ parameters: { ternRoute: 'scan' } }, recovery);
+  ability.onNewWant({ action: 'notification.open.test', parameters: { notificationId: 'old' } }, recovery);
+  ability.onNewWant({ action: 'ohos.want.action.sendData', records: [image] }, recovery);
+  await Bun.sleep(0);
+  expect(openUrl).not.toHaveBeenCalled();
+  expect(clicked).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  ability.onNewWant({ parameters: { ternRoute: 'terminal' } }, {});
+  expect(openUrl.mock.calls).toEqual([['tern-internal://terminal']]);
+  ability.onDestroy();
+});
+
 test('cold and warm image launches do not route a share URI to pairing or notifications', async () => {
   const ability = new EntryAbility();
   const share = { action: 'ohos.want.action.sendData', records: [image], uri: 'tern://pair?ignored' };
