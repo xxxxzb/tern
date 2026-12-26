@@ -42,7 +42,7 @@ case "$action" in
         if ! command -v devecocli >/dev/null; then
             echo 'Install devecocli for automatic signing.'
         fi
-        echo "Host ready. Signing and installation require a connected device."
+        echo "Host ready. Connect a device for initial signing or installation."
         exit 0 ;;
     check) exec cargo check "${rust[@]}" ;;
     logs)
@@ -52,8 +52,10 @@ case "$action" in
     *) fail "Use doctor, check, build, sign, install, pair or logs." ;;
 esac
 
-if [[ $action != build ]]; then
+if [[ $action != build && ! -f "$HOME/.ohos/tern/signing.json" ]]; then
     command -v devecocli >/dev/null || fail "Install devecocli and run devecocli auth login."
+    device
+elif [[ $action == install ]]; then
     device
 fi
 cargo rustc "${rust[@]}" --crate-type cdylib -- -C link-arg=-Wl,-z,defs,-soname,libtern.so

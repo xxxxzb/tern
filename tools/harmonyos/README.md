@@ -29,8 +29,10 @@ bridge's OHOS imports against Rust exports.
 
 ## Sign, install, and read logs
 
-Connect exactly one device and authorize USB debugging on it. For automatic
-debug signing, put `devecocli` on your `PATH` and run `devecocli auth login`.
+For initial signing or installation, connect exactly one device and authorize
+USB debugging on it. For initial signing, put `devecocli` on your `PATH` and
+run `devecocli auth login`. Once the signing profile is saved locally, the
+`sign` command can build and verify an update with the phone disconnected.
 Both commands rebuild the app, sign it, verify the signature, and write
 `target/harmonyos/Tern-signed.hap`. Choose one.
 
