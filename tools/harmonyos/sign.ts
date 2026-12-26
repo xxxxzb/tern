@@ -1,16 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname } from 'node:path';
 
-const dir = join(homedir(), '.ohos', 'tern');
-const config = join(dir, 'signing.json');
+const config = Bun.argv[2];
 const profile = 'build-profile.json5';
 
 function readProfile() {
 	return Bun.JSON5.parse(readFileSync(profile, 'utf8'));
 }
 
-mkdirSync(dir, { recursive: true, mode: 0o700 });
+mkdirSync(dirname(config), { recursive: true, mode: 0o700 });
 if (await Bun.file(config).exists()) {
 	const signing = JSON.parse(readFileSync(config, 'utf8'));
 	const project = readProfile();
@@ -23,5 +21,5 @@ if (await Bun.file(config).exists()) {
 	});
 	if (!result.success) process.exit(1);
 	const [signing] = readProfile().app.signingConfigs;
-	writeFileSync(config, JSON.stringify(signing), { flag: 'wx', mode: 0o600 });
+	writeFileSync('../pending-signing.json', JSON.stringify(signing), { flag: 'wx', mode: 0o600 });
 }

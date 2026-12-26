@@ -24,6 +24,27 @@ device() {
 }
 
 case "$action" in
+    push) exec bun tools/harmonyos/push.ts ;;
+    push-setup) exec bash tools/harmonyos/private-push.sh ;;
+    push-start|push-stop) exec bash tools/harmonyos/push-service.sh "$action" ;;
+esac
+
+if [[ ${TERN_OHOS_PRIVATE_PUSH:-0} == 1 ]]; then
+    private="$HOME/.ohos/tern/push"
+    ip=$(tailscale ip -4)
+    openssl verify -CAfile "$private/ca.crt" -verify_ip "$ip" "$private/server.crt" >/dev/null ||
+        fail "Run just tern-harmonyos push-setup on the Mac hosting Tern."
+    TERN_OHOS_LOCAL_HOST_KEY=$(tern remote host-key --user | bun -e '
+        const {fingerprint} = await Bun.stdin.json();
+        if (!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)) process.exit(1);
+        console.log(fingerprint);
+    ')
+    TERN_OHOS_LOCAL_CA=$(cat "$private/ca.crt")
+    export TERN_OHOS_LOCAL_HOST_KEY TERN_OHOS_LOCAL_CA
+    export TERN_OHOS_PUSH_GATEWAY="https://$ip:8443"
+fi
+
+case "$action" in
     pair)
         command -v tern >/dev/null || fail "Install Tern for macOS first."
         interface=${TERN_LAN_INTERFACE:-$(networksetup -listallhardwareports | awk '/^Hardware Port: Wi-Fi$/ {getline; print $2}')}
@@ -55,17 +76,22 @@ case "$action" in
         device
         exec hdc "${hdc_args[@]}" shell hilog -T Tern,Picker,Notifications ;;
     build|sign|install) ;;
-    *) fail "Use doctor, check, build, sign, install, pair, test-5g or logs." ;;
+    *) fail "Use doctor, check, build, sign, install, pair, push-setup, push, push-start, push-stop, test-5g or logs." ;;
 esac
 
-if [[ $action != build && ! -f "$HOME/.ohos/tern/signing.json" ]]; then
+variant=
+if [[ ${TERN_OHOS_FLOAT_BALL:-0} == 1 ]]; then
+    export TERN_OHOS_FLOAT_VIEW=1
+    variant=-ball
+elif [[ ${TERN_OHOS_FLOAT_VIEW:-0} == 1 ]]; then
+    variant=-float
+fi
+config="$HOME/.ohos/tern/signing$variant.json"
+if [[ $action != build && ! -f $config ]]; then
     command -v devecocli >/dev/null || fail "Install devecocli and run devecocli auth login."
     device
 elif [[ $action == install ]]; then
     device
-fi
-if [[ ${TERN_OHOS_FLOAT_BALL:-0} == 1 ]]; then
-    export TERN_OHOS_FLOAT_VIEW=1
 fi
 cargo rustc "${rust[@]}" --crate-type cdylib -- -C link-arg=-Wl,-z,defs,-soname,libtern.so
 umask 077
@@ -105,7 +131,7 @@ cd "$app"
 ohpm install
 suffix=unsigned
 if [[ $action != build ]]; then
-    bun "$sign"
+    bun "$sign" "$config"
     suffix=signed
 fi
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
@@ -124,9 +150,19 @@ missing=$(comm -23 "$out/imports" "$out/exports")
 if [[ $action != build ]]; then
     java -jar "$sdk/toolchains/lib/hap-sign-tool.jar" verify-app -inFile "$hap" \
         -outCertChain "$stage/debug.cer" -outProfile "$stage/debug.p7b"
+    if [[ -n $variant || -n ${TERN_OHOS_PUSH_GATEWAY:-} ]]; then
+        openssl smime -verify -noverify -inform DER -in "$stage/debug.p7b" -out "$stage/profile.json"
+        bun "$(dirname "$sign")/check-profile.ts" "$stage/profile.json"
+    fi
+    if [[ -f "$stage/pending-signing.json" ]]; then
+        bun -e '
+            const [pending, config] = process.argv.slice(1);
+            require("node:fs").copyFileSync(pending, config, require("node:fs").constants.COPYFILE_EXCL);
+        ' "$stage/pending-signing.json" "$config"
+    fi
 fi
-cp "$hap" "$out/Tern-$suffix.hap"
-echo "$out/Tern-$suffix.hap"
+cp "$hap" "$out/Tern$variant-$suffix.hap"
+echo "$out/Tern$variant-$suffix.hap"
 if [[ $action == install ]]; then
     hdc "${hdc_args[@]}" install -r "$hap" 2>&1 | tee "$out/install.log"
     grep -Fqi 'install bundle successfully' "$out/install.log" || fail "HDC did not confirm installation."
