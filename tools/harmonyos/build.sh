@@ -24,6 +24,13 @@ device() {
 }
 
 case "$action" in
+    pair)
+        command -v tern >/dev/null || fail "Install Tern for macOS first."
+        interface=${TERN_LAN_INTERFACE:-$(networksetup -listallhardwareports | awk '/^Hardware Port: Wi-Fi$/ {getline; print $2}')}
+        [[ -n $interface ]] || fail "Set TERN_LAN_INTERFACE to the Mac's LAN interface."
+        ip=$(ipconfig getifaddr "$interface") || fail "No IPv4 address on $interface."
+        tern remote pair | xcrun swift tools/harmonyos/pair.swift "$ip"
+        exit 0 ;;
     doctor)
         for tool in rustc rustup cargo bun ohpm hvigorw hdc java rsync unzip "$CC_aarch64_unknown_linux_ohos" "$llvm/llvm-readelf"; do
             command -v "$tool" >/dev/null || fail "Missing $tool"
@@ -42,7 +49,7 @@ case "$action" in
         device
         exec hdc "${hdc_args[@]}" shell hilog -T Tern,Picker,Notifications ;;
     build|sign|install) ;;
-    *) fail "Use doctor, check, build, sign, install or logs." ;;
+    *) fail "Use doctor, check, build, sign, install, pair or logs." ;;
 esac
 
 if [[ $action != build ]]; then

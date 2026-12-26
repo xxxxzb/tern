@@ -71,6 +71,22 @@ error before it entered the event loop.
 Tern uses the existing remote service and discovery paths. A shared Wi-Fi
 network alone does not prove that QUIC has a direct path to the host.
 
+### When only the Mac's virtual network is in the code
+
+If the phone times out while the Mac advertises a VPN address, leave mobile
+access enabled on the Mac and run `just tern-harmonyos pair` on it. This
+requires the official `tern` CLI and `xcrun swift`. Scan the code in the
+Mac dialog, check the host key on the phone, and close the dialog. The
+one-time code expires after ten minutes. Keep it out of screenshots.
+
+The helper pipes `tern remote pair` into [pair.swift](pair.swift) and
+includes the Mac's Wi-Fi IPv4 address on UDP port 8376 in the existing
+`addr` or `alt` field. It does not write the link to disk. For Ethernet,
+set `TERN_LAN_INTERFACE` to the interface that reaches the phone. If the
+Mac changes addresses and the saved routes fail, generate a new code.
+The phone still needs a route to the Mac. See the [device results](STATUS.md)
+for which steps were tested together.
+
 ## Merge upstream changes
 
 - **Target selection.** Rust reports both `target_os = "linux"` and
