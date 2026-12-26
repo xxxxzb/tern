@@ -1,0 +1,70 @@
+# Tern for HarmonyOS
+
+The ARM64 app is a native Tern client. The Mac runs the session daemon,
+shells, and ACP agents. The phone renders terminal grids with `stencil-termview`
+and agent chats with `tern-surface`.
+
+## Build a debug HAP on macOS
+
+Install `rustup`, `just`, and DevEco Studio with the HarmonyOS SDK and Native
+SDK. The [build profile](project/build-profile.json5) targets 26.0.1.
+[env.sh](env.sh) defaults to `/Applications/DevEco-Studio.app/Contents`.
+For another installation, set `DEVECO_HOME` to the app's `Contents` directory.
+
+Run these commands at the repository root. No device or login is needed.
+
+```sh
+rustup target add aarch64-unknown-linux-ohos
+just tern-harmonyos doctor  # check host tools, the Rust target, and Native SDK headers
+just tern-harmonyos check   # cargo check for the Tern library, without linking
+just tern-harmonyos         # build target/harmonyos/Tern-unsigned.hap
+```
+
+[build.sh](build.sh) loads the environment and runs Cargo with
+`--locked --no-default-features`. The default action, `build`, links Rust as
+`libtern.so` and stages a temporary copy of [project](project/) under
+`target/harmonyos/`. Hvigor builds the C bridge, `libentry.so`, and packages
+the app. The script checks the archive, both ARM64 libraries, and the
+bridge's OHOS imports against Rust exports.
+
+## Sign, install, and read logs
+
+Connect exactly one device and authorize USB debugging on it. For automatic
+debug signing, put `devecocli` on your `PATH` and run `devecocli auth login`.
+Both commands rebuild the app, sign it, verify the signature, and write
+`target/harmonyos/Tern-signed.hap`. Choose one.
+
+- `just tern-harmonyos sign` stops after writing the signed HAP.
+- `just tern-harmonyos install` also installs or updates `io.github.xxxxzb.tern`
+  with `hdc install -r` and starts `EntryAbility`.
+
+Keep signing material out of `project/` and Git. The signing tool runs in
+the temporary copy. Verification extracts the certificate and profile only in
+the staging directory, which is removed on exit.
+
+Run `just tern-harmonyos logs` to follow the `Tern`, `Picker`, and
+`Notifications` tags in HiLog. `First frame presented` marks the first
+successful Vulkan queue present. `Native startup failed` means the app reported an
+error before it entered the event loop.
+
+## Merge upstream changes
+
+- **Target selection.** Rust reports both `target_os = "linux"` and
+  `target_env = "ohos"`. Use `linux_desktop` from [stencil-cfg](../../lib/cfg/src/lib.rs)
+  for desktop Linux code. In Cargo manifests, use
+  `cfg(all(target_os = "linux", not(target_env = "ohos")))` for its dependencies.
+  After a toolchain update, add the OHOS target again for the new nightly.
+- **Window and input.** ArkTS owns `EntryAbility` and the `XComponent`.
+  [`tern_ohos_init`](../../app/tern/src/lib.rs) starts the shared `view::app::main`.
+  Keep [tern.h](project/entry/src/main/cpp/tern.h) in sync with the
+  [OHOS platform backend](../../lib/platform/src/ohos/). After changes to
+  `lib/window` or `lib/gfx`, check input and surface recreation with Vulkan
+  through [VK_OHOS_surface](../../lib/gfx/src/gpu/vulkan/ohos.rs).
+- **Mac compatibility.** Keep pairing and QUIC transport in the shared
+  [remote client](../../app/tern/src/daemon/remote/) and [stencil-net](../../lib/net/).
+  After changes to [the wire schemas](../../app/tern/proto/) or session
+  restore, test against an unmodified Mac release on the same LAN. Use
+  **Connect from mobile…** on the Mac and **Scan the code** on the phone.
+  Check terminal input, chat approvals, and reconnects in a test session.
+
+See [verification results and remaining checks](STATUS.md).
