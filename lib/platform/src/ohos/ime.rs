@@ -64,10 +64,15 @@ impl Drop for Ime {
 
 impl Ime {
 	pub(super) fn composing(&self) -> bool {
+		Self::preview_session().is_some()
+	}
+
+	pub(super) fn preview_session() -> Option<u64> {
 		SESSION
 			.lock()
 			.as_ref()
-			.is_some_and(|s| s.editor.composing())
+			.filter(|s| s.editor.composing())
+			.map(|s| s.id)
 	}
 
 	pub(super) fn accepts(&self, id: u64) -> bool {

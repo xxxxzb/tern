@@ -1,5 +1,6 @@
 use super::{
 	Host, Message,
+	ime::Ime,
 	keys_layout::{Pressed, Stroke},
 	post,
 };
@@ -18,7 +19,8 @@ extern "C" fn stencil_ohos_key(
 	let Some(stroke) = Stroke::new(device, code, down, modifiers, unicode, caps, num) else {
 		return false;
 	};
-	post(Message::Key(stroke));
+	// A candidate can commit before the UI thread drains the key queue.
+	post(Message::Key(stroke.with_preview(Ime::preview_session)));
 	true
 }
 
@@ -31,8 +33,11 @@ pub(super) fn command(command: menu::Command) -> Option<Event> {
 
 impl Pressed {
 	pub(super) fn dispatch(&mut self, app: &mut impl App, host: &mut Host, stroke: Stroke) {
-		let composing = stroke.down && host.ime.composing();
-		let Some(event) = self.input(stroke, composing, || host.ime.end_composition()) else {
+		let Some(event) = self.input(stroke, |id| {
+			if host.ime.accepts(id) && host.ime.composing() {
+				host.ime.end_composition();
+			}
+		}) else {
 			return;
 		};
 		let Event::Key { key, code, mods, down, repeat, .. } = event else {

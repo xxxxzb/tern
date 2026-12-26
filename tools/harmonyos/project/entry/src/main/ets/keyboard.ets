@@ -127,7 +127,11 @@ export function dispatchKey(event: KeyEvent): boolean {
   }
   let modifiers: number = 0;
   try {
-    modifiers = (event.getModifierKeyState?.(['Ctrl']) ? 1 : 0) |
+    const ctrl = event.getModifierKeyState?.(['Ctrl']);
+    if (event.type === KeyType.Down && ctrl === undefined) {
+      return false;
+    }
+    modifiers = (ctrl ? 1 : 0) |
       (event.getModifierKeyState?.(['Shift']) ? 2 : 0) |
       (event.getModifierKeyState?.(['Alt']) ? 4 : 0) | (event.metaKey === 1 ? 8 : 0);
   } catch (error) {

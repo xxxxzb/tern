@@ -155,3 +155,30 @@ test("an unreadable modifier state cannot type a shortcut as text or strand a re
 	expect(dispatchKey({ ...key, type: 1 })).toBe(true);
 	expect(calls).toEqual([["key", 7, 2019, false, 0, 99, false, true]]);
 });
+
+test("missing modifier support cannot turn Ctrl+C into a plain c, but still releases the key", () => {
+	const key = { keySource: 1, type: 0, deviceId: 2, keyCode: 2019, unicode: 99 };
+	expect(dispatchKey(key)).toBe(false);
+	expect(dispatchKey({ ...key, type: 3 })).toBe(true);
+	expect(calls).toEqual([["key", 2, 2019, false, 0, 99, false, true]]);
+});
+
+test("Shift+Tab and repeated Backspace reach native dispatch without coalescing", () => {
+	const key = {
+		keySource: 1, deviceId: 4, keyCode: 2049, type: 0,
+		getModifierKeyState: ([key]: string[]) => key === "Shift",
+	};
+	dispatchKey(key);
+	dispatchKey({ ...key, type: 1 });
+	const backspace = { ...key, keyCode: 2055, getModifierKeyState: () => false };
+	dispatchKey(backspace);
+	dispatchKey(backspace);
+	dispatchKey({ ...backspace, type: 1 });
+	expect(calls).toEqual([
+		["key", 4, 2049, true, 2, 0, false, true],
+		["key", 4, 2049, false, 2, 0, false, true],
+		["key", 4, 2055, true, 0, 0, false, true],
+		["key", 4, 2055, true, 0, 0, false, true],
+		["key", 4, 2055, false, 0, 0, false, true],
+	]);
+});

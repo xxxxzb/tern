@@ -6,8 +6,9 @@ use crate::{Code, Event, Key, Keymap, conventions, keycodes};
 pub(super) struct Stroke {
 	device:    i32,
 	native:    i32,
-	pub down:  bool,
+	down:      bool,
 	pub held:  Held,
+	preview:   Option<u64>,
 	key:       Key,
 	code:      Code,
 	unshifted: Option<char>,
@@ -95,6 +96,7 @@ fn physical(native: i32, num: bool) -> Option<(Key, Code)> {
 		2120 => return Some((Key::Char('='), C::NumpadEqual)),
 		2121 => Key::Char('('),
 		2122 => Key::Char(')'),
+		2816..=2823 => Key::F((native - 2816 + 13) as u8),
 		_ => return None,
 	};
 	let code = keycodes::pc_roles(key.us_physical().0);
@@ -140,15 +142,28 @@ impl Stroke {
 			Key::Space => Some(' '),
 			_ => None,
 		};
-		Some(Self { device, native, down, held, key, code, unshifted })
+		Some(Self { device, native, down, held, key, code, unshifted, preview: None })
+	}
+
+	pub fn with_preview(mut self, session: impl FnOnce() -> Option<u64>) -> Self {
+		if self.down && !self.held.ctrl && !self.held.meta {
+			self.preview = session();
+		}
+		self
+	}
+
+	fn one_shot(self) -> bool {
+		matches!(self.key, Key::Escape | Key::Tab)
+			|| self.code.is_modifier()
+			|| conventions::clipboard_command(crate::input::latin_key(self.key, self.code), self.held)
+				.is_some()
 	}
 }
 
 #[derive(Default)]
 pub(super) struct Pressed {
-	keys:             Vec<Stroke>,
-	cancelled_escape: Vec<i32>,
-	focused:          Option<bool>,
+	keys:    Vec<Stroke>,
+	focused: Option<bool>,
 }
 
 impl Pressed {
@@ -162,65 +177,37 @@ impl Pressed {
 		}
 		if !on {
 			self.keys.clear();
-			self.cancelled_escape.clear();
 		}
 		Some(Event::WindowFocus(on))
 	}
 
-	pub fn input(
-		&mut self,
-		stroke: Stroke,
-		composing: bool,
-		cancel: impl FnOnce(),
-	) -> Option<Event> {
-		if stroke.key == Key::Escape
-			&& let Some(i) = self
-				.cancelled_escape
-				.iter()
-				.position(|&id| id == stroke.device)
-		{
-			if !stroke.down {
-				self.cancelled_escape.swap_remove(i);
-			}
-			return None;
-		}
-		if stroke.down && composing && !stroke.held.ctrl && !stroke.held.meta {
-			if stroke.key == Key::Escape
-				&& !self
-					.keys
-					.iter()
-					.any(|s| s.device == stroke.device && s.native == stroke.native)
-			{
-				self.cancelled_escape.push(stroke.device);
-				cancel();
-			}
-			return None;
-		}
-		self.event(stroke)
-	}
-
-	fn event(&mut self, stroke: Stroke) -> Option<Event> {
+	pub fn input(&mut self, stroke: Stroke, cancel: impl FnOnce(u64)) -> Option<Event> {
 		let Stroke { device, native, down, held, .. } = stroke;
 		let index = self
 			.keys
 			.iter()
 			.position(|s| s.device == device && s.native == native);
 		let repeat = down && index.is_some();
-		let Stroke { key, code, unshifted, .. } = if down {
-			if !repeat {
+		let first = match (down, index) {
+			(true, None) => {
 				self.keys.push(stroke);
-			}
-			stroke
-		} else {
-			self.keys.swap_remove(index?)
+				if let Some(id) = stroke.preview
+					&& stroke.key == Key::Escape
+				{
+					cancel(id);
+				}
+				stroke
+			},
+			(true, Some(i)) => self.keys[i],
+			(false, Some(i)) => self.keys.swap_remove(i),
+			(false, None) => return None,
 		};
-		if repeat
-			&& (matches!(key, Key::Escape | Key::Tab)
-				|| code.is_modifier()
-				|| conventions::clipboard_command(crate::input::latin_key(key, code), held).is_some())
+		if first.preview.is_some()
+			|| (repeat && (stroke.preview.is_some() || first.one_shot() || stroke.one_shot()))
 		{
 			return None;
 		}
+		let Stroke { key, code, unshifted, .. } = if down { stroke } else { first };
 		let mut mods = held.modifiers(Keymap::Pc);
 		mods.alt_right = held.alt
 			&& self
@@ -240,6 +227,12 @@ impl Pressed {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	impl Pressed {
+		fn event(&mut self, stroke: Stroke) -> Option<Event> {
+			self.input(stroke, |_| panic!("unexpected composition cancellation"))
+		}
+	}
 
 	#[test]
 	fn layout_is_logical_while_physical_keys_and_releases_are_stable() {
@@ -296,26 +289,27 @@ mod tests {
 		let mut keys = Pressed::default();
 		let esc = Stroke::new(5, 2070, true, 0, 0, false, false).unwrap();
 		let other = Stroke { device: 8, ..esc };
-		let mut cancellations = 0;
-		assert!(keys.input(esc, true, || cancellations += 1).is_none());
-		assert!(keys.input(esc, false, || cancellations += 1).is_none());
+		let marked = esc.with_preview(|| Some(7));
+		let mut cancellations = Vec::new();
+		assert!(keys.input(marked, |id| cancellations.push(id)).is_none());
+		assert!(keys.input(esc, |id| cancellations.push(id)).is_none());
 		assert!(matches!(
-			keys.input(other, false, || cancellations += 1),
+			keys.input(other, |id| cancellations.push(id)),
 			Some(Event::Key { key: Key::Escape, down: true, .. })
 		));
 		assert!(matches!(
-			keys.input(Stroke { down: false, ..other }, false, || cancellations += 1),
+			keys.input(Stroke { down: false, ..other }, |id| cancellations.push(id)),
 			Some(Event::Key { down: false, .. })
 		));
-		assert!(keys.input(esc, true, || cancellations += 1).is_none());
+		assert!(keys.input(marked, |id| cancellations.push(id)).is_none());
 		assert!(
 			keys
-				.input(Stroke { down: false, ..esc }, false, || cancellations += 1)
+				.input(Stroke { down: false, ..esc }, |id| cancellations.push(id))
 				.is_none()
 		);
-		assert_eq!(cancellations, 1);
+		assert_eq!(cancellations, [7]);
 		assert!(matches!(
-			keys.input(esc, false, || {}),
+			keys.event(esc),
 			Some(Event::Key { key: Key::Escape, down: true, repeat: false, .. })
 		));
 	}
@@ -325,11 +319,11 @@ mod tests {
 		let mut keys = Pressed::default();
 		let esc = Stroke::new(5, 2070, true, 0, 0, false, false).unwrap();
 		assert!(keys.focus(true).is_some());
-		assert!(keys.input(esc, true, || {}).is_none());
+		assert!(keys.input(esc.with_preview(|| Some(7)), |_| {}).is_none());
 		assert!(keys.focus(false).is_some());
 		assert!(keys.focus(true).is_some());
 		assert!(matches!(
-			keys.input(esc, false, || {}),
+			keys.event(esc),
 			Some(Event::Key { key: Key::Escape, down: true, repeat: false, .. })
 		));
 	}
@@ -344,6 +338,8 @@ mod tests {
 			(2049, Key::Tab, Code::Tab),
 			(2070, Key::Escape, Code::Escape),
 			(2119, Key::Enter, Code::NumpadEnter),
+			(2816, Key::F(13), Code::F13),
+			(2823, Key::F(20), Code::F20),
 			(2104, Key::End, Code::Numpad1),
 		] {
 			let s = Stroke::new(3, native, true, 0, 49, false, false).unwrap();
@@ -363,6 +359,37 @@ mod tests {
 				keys.event(Stroke { down: false, ..key }),
 				Some(Event::Key { down: false, .. })
 			));
+			assert!(matches!(keys.event(key), Some(Event::Key { down: true, repeat: false, .. })));
+		}
+	}
+
+	#[test]
+	fn releasing_ctrl_before_c_cannot_repeat_as_plain_text() {
+		let mut keys = Pressed::default();
+		let copy = Stroke::new(3, 2019, true, 1, 3, false, false).unwrap();
+		let plain = Stroke::new(3, 2019, true, 0, 99, false, false).unwrap();
+		assert!(
+			matches!(keys.event(copy.with_preview(|| Some(7))), Some(Event::Key { mods, .. }) if mods.primary)
+		);
+		assert!(keys.event(plain).is_none());
+		assert!(matches!(
+			keys.event(Stroke { down: false, ..plain }),
+			Some(Event::Key { down: false, .. })
+		));
+		assert!(matches!(
+			keys.event(plain),
+			Some(Event::Key { key: Key::Char('c'), repeat: false, .. })
+		));
+	}
+
+	#[test]
+	fn committing_a_candidate_never_replays_the_held_key_into_the_draft() {
+		for native in [2054, 2050, 2001, 2049, 2055] {
+			let mut keys = Pressed::default();
+			let key = Stroke::new(3, native, true, 0, 0, false, false).unwrap();
+			assert!(keys.event(key.with_preview(|| Some(7))).is_none());
+			assert!(keys.event(key).is_none());
+			assert!(keys.event(Stroke { down: false, ..key }).is_none());
 			assert!(matches!(keys.event(key), Some(Event::Key { down: true, repeat: false, .. })));
 		}
 	}
