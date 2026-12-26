@@ -589,8 +589,7 @@
 		}
 		/* + (omp-chat-reader.css): Send's twin at the bar's other end, a 44px target drawn as a
 		   32px disc (its ::before) of the quiet fill, reaching 6px over and under the bar and into
-		   the gaps beside it, so it lays out as the disc does. It lies over the context meter's
-		   share and window, which run along the composer's foot under it */
+		   the gaps beside it, so it lays out as the disc does */
 		.sf-chat-reader .sf-attach {
 			--sf-attach: var(--tp-ctl);
 			position: relative;
@@ -764,6 +763,12 @@
 			.sf-seg {
 				height: 44px;
 				align-items: center;
+			}
+		}
+		.sf-chat-reader [data-role='omp.welcome.lockup'] {
+			height: auto;
+			[data-role='omp.welcome.wordmark'] {
+				line-height: 1.1;
 			}
 		}
 		/* a link in the transcript: a 32px target over its line (reaching half into the line spacing

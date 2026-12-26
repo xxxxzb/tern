@@ -17,6 +17,10 @@ versions (`src/changelog.rs`).
 
 - **HarmonyOS preview** — A native mobile client for remote terminals and agent chats on ARM64 phones and tablets.
 
+### Fixed
+
+- On phones, long agent names could get cut off on the welcome screen and context usage overlapped the bottom of the message field.
+
 ## 1.0.4
 
 ### Added
