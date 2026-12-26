@@ -700,6 +700,15 @@ tern-ios-sim *args:
     tools/ios/run-sim.sh {{ args }}
 
 # ---------------------------------------------------------------------------
+# HarmonyOS
+# ---------------------------------------------------------------------------
+
+# Build target/harmonyos/Tern-unsigned.hap or run doctor, check, sign, install or logs.
+[group('harmonyos')]
+tern-harmonyos action="build":
+    tools/harmonyos/build.sh {{quote(action)}}
+
+# ---------------------------------------------------------------------------
 # Android
 # ---------------------------------------------------------------------------
 

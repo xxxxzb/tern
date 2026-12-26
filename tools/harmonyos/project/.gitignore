@@ -1,0 +1,13 @@
+.hvigor/
+.cxx/
+.idea/
+build/
+oh_modules/
+local.properties
+entry/libs/
+*.hap
+*.p12
+*.p7b
+*.cer
+*.csr
+*.jks

@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "startup_failed", "value": "Tern could not start. Close the app and try again." },
+    { "name": "close", "value": "Close" },
+    { "name": "camera", "value": "Scan a pairing code on your computer." },
+    { "name": "paste", "value": "Paste text into a terminal or chat." }
+  ]
+}
