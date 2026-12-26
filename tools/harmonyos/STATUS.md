@@ -1,5 +1,32 @@
 # HarmonyOS port verification
 
+## Phone input and connection recovery, 2026-12-26
+
+**On the phone.** On build `2aa7fe9ab`, pressing Backspace in the drawer
+search field left `123` unchanged. The Chinese label for tabs wrapped onto
+three lines. The update used the same signing chain and profile. HDC
+installed it over the existing app. Pairing survived, and the 5G check
+confirmed a new Mac login over the phone's native Tailscale connection.
+
+After the update, one Backspace changed `123` to `12` and `你好` to `你`
+after nine-key Pinyin input. All five filters fit on one line. We switched
+filters, closed search and reopened the keyboard. In a disposable terminal
+we typed `573`, pressed Backspace and added `9`. The Mac and phone each
+displayed the resulting line once.
+
+**On the host.** The [narrow search scenario](../../app/tern/goldens/phone-search-chinese.txt)
+reproduced the wrapping. After the fix we checked the filter bounds in 18
+light and dark layouts covering Simplified Chinese, Traditional Chinese,
+English and German. Platform tests passed 298 cases. Another 152 Tern tests
+covered host sessions, push and task status. Bun passed 85 tests.
+
+Tests simulated a keyboard reversing direction at a different height,
+network validation returning on the same default network, and a tap on a
+delivered notification when Push Kit failed to start. We did not induce
+those conditions on the phone. A LAN or VPN route can still work before
+internet validation. A saved host retries after an unreachable handshake
+when validation returns. A credential rejection still requires user action.
+
 ## HarmonyOS 7 feature review, 2026-12-26
 
 The default HAP runs on 26.0.0 and targets 26.0.1. It requests Internet

@@ -499,7 +499,7 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 			},
 			Message::Event(event) => early_events.push(event),
 			Message::Ime(token, event) if host.ime.accepts(token) && host.can_present() => {
-				app.event(&mut host, event);
+				ime::dispatch(&mut app, &mut host, event);
 			},
 			Message::Edit(id, index) => {
 				if let Some((_, version, commands)) =

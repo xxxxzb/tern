@@ -11,6 +11,10 @@ const receive = mock((_fd: number) => true);
 const openUrl = mock((_uri: string) => {});
 const clicked = mock((_id: string) => {});
 const failure = mock((_message: string) => {});
+const networkChanged = mock((_online: boolean) => {});
+const net = new EventEmitter();
+let netId = 0;
+let networkCap: number[] = [];
 
 Bun.plugin({
   name: 'Share Kit receiver',
@@ -39,7 +43,7 @@ mock.module('share-@kit.ShareKit', () => ({
 mock.module('share-@kit.CoreFileKit', () => ({ fileIo: { open, close, OpenMode: { READ_ONLY: 0 } } }));
 mock.module('share-@kit.PerformanceAnalysisKit', () => ({ hilog: { warn() {}, info() {} } }));
 mock.module('share-libentry.so', () => ({ default: {
-  receive, openUrl, clicked, locale() {}, init() {}, stop() {}, pushEnabled: () => false
+  receive, openUrl, clicked, networkChanged, locale() {}, init() {}, stop() {}, foreground() {}, pushEnabled: () => false
 } }));
 mock.module('share-@kit.AbilityKit', () => ({
   wantAgent: {}, ConfigurationConstant: {},
@@ -50,7 +54,12 @@ mock.module('share-@kit.LocalizationKit', () => ({
   i18n: { System: { getSystemLanguage: () => 'en', is24HourClock: () => true } }
 }));
 mock.module('share-@kit.NetworkKit', () => ({
-  connection: { createNetConnection: () => ({ on() {}, register() {}, unregister() {} }) }
+  connection: {
+    NetCap: { NET_CAPABILITY_VALIDATED: 16, NET_CAPABILITY_CHECKING_CONNECTIVITY: 31 },
+    getDefaultNetSync: () => ({ netId }),
+    getNetCapabilitiesSync: () => ({ networkCap }),
+    createNetConnection: () => ({ on: net.on.bind(net), register() {}, unregister: () => net.removeAllListeners() })
+  }
 }));
 mock.module('share-@kit.ArkUI', () => ({ window: {} }));
 mock.module('share-@kit.ScanKit', () => ({ scanBarcode: {}, scanCore: {} }));
@@ -75,6 +84,32 @@ const { default: EntryAbility } = await import('./project/entry/src/main/ets/ent
 
 beforeEach(() => {
   for (const effect of [open, close, receive, failure, openUrl, clicked]) effect.mockClear();
+});
+
+test('a local route works before validation and retries once when the same network recovers', () => {
+  const ability = new EntryAbility();
+  ability.onCreate({}, {});
+  netId = 7;
+  net.emit('netAvailable');
+  expect(networkChanged.mock.calls).toEqual([[true]]);
+  networkCap = [16, 31];
+  net.emit('netCapabilitiesChange');
+  expect(networkChanged).toHaveBeenCalledTimes(1);
+  networkCap = [16];
+  net.emit('netCapabilitiesChange');
+  net.emit('netCapabilitiesChange');
+  expect(networkChanged.mock.calls).toEqual([[true], [true]]);
+  networkCap = [];
+  net.emit('netCapabilitiesChange');
+  networkCap = [16];
+  ability.onForeground();
+  ability.onForeground();
+  netId = 9;
+  net.emit('netAvailable');
+  netId = 0;
+  net.emit('netLost');
+  expect(networkChanged.mock.calls).toEqual([[true], [true], [true], [true], [false]]);
+  ability.onDestroy();
 });
 
 test('system recovery cannot replay a QR link, shortcut, notification or image grant', async () => {

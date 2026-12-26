@@ -128,17 +128,32 @@ export default class EntryAbility extends UIAbility {
 
   private network?: connection.NetConnection;
   private route?: number;
+  private validated: boolean = false;
 
   private checkRoute = (): void => {
     if (!this.network) {
       return;
     }
     try {
-      const current = connection.getDefaultNetSync().netId;
-      if (this.route !== current) {
-        this.route = current;
-        tern.networkChanged(current > 0);
+      const current = connection.getDefaultNetSync();
+      const changed = this.route !== current.netId;
+      if (changed) {
+        this.route = current.netId;
+        this.validated = false;
+        tern.networkChanged(current.netId > 0);
       }
+      if (current.netId <= 0) {
+        return;
+      }
+      const caps = connection.getNetCapabilitiesSync(current).networkCap;
+      if (!caps || caps.includes(connection.NetCap.NET_CAPABILITY_CHECKING_CONNECTIVITY)) {
+        return;
+      }
+      const validated = caps.includes(connection.NetCap.NET_CAPABILITY_VALIDATED);
+      if (!changed && validated && !this.validated) {
+        tern.networkChanged(true);
+      }
+      this.validated = validated;
     } catch (error) {
       hilog.warn(0, 'Tern', 'Cannot determine default network (%{public}d)', error.code);
     }

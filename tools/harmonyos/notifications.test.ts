@@ -327,9 +327,14 @@ test('a Push Kit startup error survives until registration and clears on restart
   enabled = true;
   startError = 1000900012;
   api.startNotifications({ context });
+  const want = { parameters: { ternPushId: route } };
+  expect(api.notificationClick(want, {})).toBeUndefined();
+  expect(api.notificationClick({ parameters: { ternPushId: 'invalid' } }, launch)).toBeUndefined();
+  expect(api.notificationClick(want, launch)).toBe(route);
   run('notifyRegister', []);
   await settle();
   api.stopNotifications();
+  expect(api.notificationClick(want, launch)).toBeUndefined();
   startError = undefined;
   api.startNotifications({ context });
   run('notifyRegister', []);

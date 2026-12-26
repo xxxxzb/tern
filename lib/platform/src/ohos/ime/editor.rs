@@ -18,6 +18,24 @@ pub(super) enum Delete {
 }
 
 impl Target {
+	pub(super) fn dispatch(self, event: Event, mut send: impl FnMut(Event) -> bool) {
+		let Event::Key { key, down: true, .. } = event else {
+			send(event);
+			return;
+		};
+		if send(event) || self == Self::Terminal {
+			return;
+		}
+		if let Some(conventions::Binding::Text(Some(command))) = conventions::binding(
+			key,
+			Default::default(),
+			crate::Keymap::Pc,
+			conventions::TextInput::On,
+		) {
+			send(Event::Command(command));
+		}
+	}
+
 	pub(super) const fn of(input: &TextInput) -> Self {
 		if input.secret {
 			Self::Secret

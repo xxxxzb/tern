@@ -46,6 +46,12 @@ fn events(id: u64) -> impl Fn(Event) {
 	move |event| super::post(super::Message::Ime(id, event))
 }
 
+pub(super) fn dispatch(app: &mut impl crate::App, host: &mut super::Host, event: Event) {
+	if let Some((_, target)) = host.ime.focus {
+		target.dispatch(event, |event| app.event(host, event));
+	}
+}
+
 fn with_session<T>(proxy: Proxy, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
 	SESSION
 		.lock()

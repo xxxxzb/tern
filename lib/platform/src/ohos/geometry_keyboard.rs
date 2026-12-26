@@ -6,11 +6,12 @@ pub(super) struct Keyboard {
 }
 
 struct Motion {
-	start:    f64,
-	from:     u32,
-	to:       u32,
-	duration: f64,
-	curve:    Curve,
+	start:         f64,
+	from:          u32,
+	inset_changed: bool,
+	to:            u32,
+	duration:      f64,
+	curve:         Curve,
 }
 
 pub(super) enum Curve {
@@ -80,10 +81,12 @@ impl Keyboard {
 	}
 
 	pub fn observe(&mut self, height: u32) {
-		self.measured = height;
-		if !self.moving() {
+		if let Some(motion) = &mut self.motion {
+			motion.inset_changed |= self.measured != height;
+		} else {
 			self.height = height;
 		}
+		self.measured = height;
 	}
 
 	pub fn begin(&mut self, now: f64, begin: u32, end: u32, ms: u32, curve: Curve) {
@@ -102,7 +105,8 @@ impl Keyboard {
 			return;
 		}
 		self.height = from;
-		self.motion = Some(Motion { start: now, from, to: end, duration, curve });
+		self.motion =
+			Some(Motion { start: now, from, inset_changed: false, to: end, duration, curve });
 	}
 
 	pub fn settle(&mut self, showing: bool, height: u32) {
@@ -128,7 +132,7 @@ impl Keyboard {
 		let elapsed = (now - m.start).max(0.);
 		let progress = m.curve.sample(elapsed, m.duration);
 		if elapsed >= m.duration || !progress.is_finite() || progress >= 0.9999 {
-			let end = if self.measured > 0 && m.to > 0 && self.measured != m.from {
+			let end = if m.inset_changed && self.measured > 0 && m.to > 0 {
 				self.measured
 			} else {
 				m.to
@@ -178,6 +182,23 @@ mod tests {
 		assert_eq!(k.height, 100);
 		k.advance(0.375);
 		assert_eq!(k.height, 0);
+	}
+
+	#[test]
+	fn reopening_during_dismissal_uses_only_the_new_keyboard_height() {
+		for (updates, expected) in [(&[][..], 600), (&[800], 600), (&[620], 620), (&[0, 800], 800)] {
+			let mut k = Keyboard::default();
+			k.observe(800);
+			k.begin(0., 800, 0, 500, Curve::Linear);
+			k.advance(0.25);
+			assert_eq!(k.height, 400);
+			k.begin(0.25, 400, 600, 250, Curve::Linear);
+			for &height in updates {
+				k.observe(height);
+			}
+			k.advance(0.5);
+			assert_eq!(k.height, expected);
+		}
 	}
 
 	#[test]

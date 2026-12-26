@@ -1,0 +1,12 @@
+size 320 568 2
+locale zh-Hans
+phone
+home-indicator 24
+ready
+click .ph-menu
+wait 600
+click .dw-search
+wait 300
+type "123"
+wait 300
+shot phone-search-chinese

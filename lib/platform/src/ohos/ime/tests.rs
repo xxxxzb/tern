@@ -208,6 +208,43 @@ fn cursor_queries_follow_moves_and_empty_replacements_before_the_next_frame() {
 }
 
 #[test]
+fn only_unhandled_ime_presses_in_fields_run_editing_commands() {
+	use crate::EditCommand::{DeleteBackward, DeleteForward, MoveLeft};
+
+	for (target, handled) in [
+		(Target::Field, false),
+		(Target::Secret, false),
+		(Target::Field, true),
+		(Target::Terminal, false),
+	] {
+		let mut e = Editor::default();
+		e.sync(&field("abc", (2, 2)));
+		let events = RefCell::new(Vec::new());
+		let emit = |ev| events.borrow_mut().push(ev);
+		e.move_cursor(3, emit);
+		e.delete(target, Delete::Backward, 1, emit);
+		e.delete(target, Delete::Forward, 1, emit);
+		let mut commands = Vec::new();
+		let mut keys = Vec::new();
+		for event in events.take() {
+			target.dispatch(event, |ev| {
+				match ev {
+					Event::Command(command) => commands.push(command),
+					key => keys.push(key),
+				}
+				handled
+			});
+		}
+		assert_eq!(taps(&keys), [Key::Left, Key::Backspace, Key::Delete]);
+		if handled || target == Target::Terminal {
+			assert!(commands.is_empty());
+		} else {
+			assert_eq!(commands, [MoveLeft { extend: false }, DeleteBackward, DeleteForward]);
+		}
+	}
+}
+
+#[test]
 fn backspace_removes_the_character_before_the_caret() {
 	let mut e = Editor::default();
 	e.sync(&field("a中b", (4, 4)));

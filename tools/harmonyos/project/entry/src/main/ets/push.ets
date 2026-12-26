@@ -46,7 +46,7 @@ export function setGrants(ids: string[]): void {
 
 export function pushClick(want: Want): string | undefined {
   const id = want.parameters?.['ternPushId'];
-  return serviceStatus === PushStatus.Ok && typeof id === 'string' && isPushRoute(id) ? id : undefined;
+  return serviceStatus !== PushStatus.Disabled && typeof id === 'string' && isPushRoute(id) ? id : undefined;
 }
 
 function received(payload: pushCommon.PushPayload): void {

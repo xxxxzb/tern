@@ -1084,15 +1084,19 @@
 		/* one joined track: the chosen scope a flat plate */
 		.dw-scopes {
 			display: flex;
+			overflow-x: auto;
+			scrollbar-width: none;
 			margin: 2px 12px 8px;
 			padding: 2px;
 			border-radius: var(--ctl-r-touch);
 			background-color: var(--fill-2);
 		}
 		.dw-scope {
-			flex: 1;
+			flex: 1 0 auto;
 			height: 32px;
-			padding: 0 12px;
+			padding: 0 4px;
+			text-align: center;
+			white-space: nowrap;
 			border-radius: 6px;
 			font-size: 14px;
 			color: var(--t2);

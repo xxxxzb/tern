@@ -18,8 +18,10 @@ versions (`src/changelog.rs`).
 #### HarmonyOS preview
 
 - Use remote terminals and agent chats on ARM64 phones and tablets, with adaptive scrolling and touch feedback when selecting and copying text.
-- Return to your last session after a restart or tap a notification to open its pane. Long-press Tern for shortcuts and QR pairing.
-- Keep the input line in view as the keyboard opens and use shortcuts on a hardware keyboard.
+- Return to your last session after a restart. Tap a notification to open its pane even if Push Kit cannot start.
+- Long-press Tern for shortcuts and QR pairing. Saved connections retry when the same network regains internet access.
+- Edit text with the on-screen keyboard, keep the input line in view when switching keyboards and use hardware shortcuts.
+- Search tabs, actions and files with single-line filters on narrow screens.
 - Navigate controls and edit text with the system screen reader.
 - Share an image to Tern and choose a chat to attach it to before sending.
 - Paste into terminals and chats with the system Paste button without granting ongoing clipboard access.
