@@ -302,8 +302,38 @@ unsafe extern "C" fn tern_ohos_init(files: *const libc::c_char, cache: *const li
 	let path = |s: &CStr| std::ffi::OsStr::from_bytes(s.to_bytes()).to_owned();
 	stencil_os::user::set_sandbox(path(files), path(cache));
 	stencil_platform::ohos::start(|| {
+		// SAFETY: this app owns its process. Restrict file creation before
+		// starting Tern.
+		unsafe { libc::umask(0o077) };
+		if let Err(error) = prepare_config() {
+			tracing::error!(%error, "cannot secure the app configuration directory");
+			return;
+		}
 		let _ = view::app::main();
 	});
+}
+
+#[cfg(target_env = "ohos")]
+fn prepare_config() -> std::io::Result<()> {
+	use std::{fs::Permissions, os::unix::fs::PermissionsExt as _};
+
+	use stencil_os::fs::{open_no_follow, private_dirs};
+
+	let mut dir = stencil_os::user::Env::current()
+		.home()
+		.ok_or(std::io::ErrorKind::NotFound)?;
+	// Older builds created these app-owned directories with the system's zero
+	// umask.
+	for name in [".config", "tern"] {
+		dir.push(name);
+		private_dirs().recursive(true).create(&dir)?;
+		let handle = open_no_follow(&dir, std::fs::File::options().read(true))?;
+		if !handle.metadata()?.is_dir() {
+			return Err(std::io::ErrorKind::NotADirectory.into());
+		}
+		handle.set_permissions(Permissions::from_mode(0o700))?;
+	}
+	Ok(())
 }
 
 #[cfg(target_env = "ohos")]
