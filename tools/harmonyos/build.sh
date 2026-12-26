@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../.."
 source tools/harmonyos/env.sh
 
 out="$PWD/target/harmonyos"
+sign="$PWD/tools/harmonyos/sign.ts"
 sdk="$DEVECO_SDK_HOME/default/openharmony"
 rust=(--locked -p tern --lib --no-default-features --target "$target")
 bundle=io.github.xxxxzb.tern
@@ -24,7 +25,7 @@ device() {
 
 case "$action" in
     doctor)
-        for tool in rustc rustup cargo ohpm hvigorw hdc java rsync unzip "$CC_aarch64_unknown_linux_ohos" "$llvm/llvm-readelf"; do
+        for tool in rustc rustup cargo bun ohpm hvigorw hdc java rsync unzip "$CC_aarch64_unknown_linux_ohos" "$llvm/llvm-readelf"; do
             command -v "$tool" >/dev/null || fail "Missing $tool"
         done
         rustup target list --installed | grep -Fx "$target" || fail "Run rustup target add $target"
@@ -71,7 +72,7 @@ cd "$app"
 ohpm install
 suffix=unsigned
 if [[ $action != build ]]; then
-    devecocli signature generate --product default
+    bun "$sign"
     suffix=signed
 fi
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon

@@ -6,7 +6,7 @@ and agent chats with `tern-surface`.
 
 ## Build a debug HAP on macOS
 
-Install `rustup`, `just`, and DevEco Studio with the HarmonyOS SDK and Native
+Install `rustup`, `just`, Bun, and DevEco Studio with the HarmonyOS SDK and Native
 SDK. The [build profile](project/build-profile.json5) targets 26.0.1.
 [env.sh](env.sh) defaults to `/Applications/DevEco-Studio.app/Contents`.
 For another installation, set `DEVECO_HOME` to the app's `Contents` directory.
@@ -38,9 +38,19 @@ Both commands rebuild the app, sign it, verify the signature, and write
 - `just tern-harmonyos install` also installs or updates `io.github.xxxxzb.tern`
   with `hdc install -r` and starts `EntryAbility`.
 
-Keep signing material out of `project/` and Git. The signing tool runs in
-the temporary copy. Verification extracts the certificate and profile only in
-the staging directory, which is removed on exit.
+The first signed build runs `devecocli signature generate` in the temporary
+project. [sign.ts](sign.ts) saves the CLI's signing settings, including
+encrypted passwords, in `~/.ohos/tern/signing.json` with mode 0600. Keep this
+file and the referenced files in `~/.ohos/config/` private. Later builds
+apply the same identity to a fresh copy of the project. Verification extracts
+the certificate chain and profile in the staging directory, removed on exit.
+
+Changing the debug signing identity can prevent the app from reading the
+device key saved by the previous build. If a certificate expires or the
+profile does not include your phone, back up the local settings and signing
+material before renewing them. Moving `signing.json` aside makes the next
+signed build request a new configuration. You may need to pair again and
+remove the old device authorization on the Mac.
 
 Run `just tern-harmonyos logs` to follow the `Tern`, `Picker`, and
 `Notifications` tags in HiLog. `First frame presented` marks the first

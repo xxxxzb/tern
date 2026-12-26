@@ -2710,6 +2710,21 @@ impl Session {
 						pane:  None,
 					});
 				},
+				#[cfg(target_env = "ohos")]
+				Err(ConnectError::Denied(denial))
+					if denial.stage == remote::DenialStage::Hello
+						&& self
+							.host(host)
+							.and_then(|h| h.spec.as_ref()?.endpoint_id())
+							.is_some() =>
+				{
+					let why = stencil_i18n::tr!("cli.session_hosts.permission_denied");
+					let message = stencil_i18n::tr!(
+						"stage.pair.show_a_new_one_on_your_computer",
+						why = AsRef::<str>::as_ref(&why),
+					);
+					host_failed(self, host, reason, message);
+				},
 				Err(ConnectError::UnknownHost { fingerprint }) => {
 					if let Some(h) = self.host_mut(host) {
 						h.link.state = HostState::Verify(fingerprint);
