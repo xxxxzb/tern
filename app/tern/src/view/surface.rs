@@ -1486,7 +1486,12 @@ impl Views {
 					.take()
 					.filter(|event| sends(term.screen().surfaces(), m.key, event))
 			};
-			let outs = m.held.drain(..).chain(m.view.take());
+			let mut fresh = m.view.take();
+			if cfg!(target_env = "ohos") {
+				remove_copy_echoes(&mut m.held);
+				remove_copy_echoes(&mut fresh);
+			}
+			let outs = m.held.drain(..).chain(fresh);
 			for out in outs.chain(send.map(Output::Event)) {
 				match out {
 					Output::Event(event) if waits && sends(term.screen().surfaces(), m.key, &event) => {
@@ -3374,13 +3379,33 @@ pub fn leave_doc(app: &mut Tern) -> bool {
 	left
 }
 
+/// The host already acknowledges Copy. Hold menus, pages and Copy & Open
+/// also send their own feedback alongside it.
+fn remove_copy_echoes(outputs: &mut Vec<Output>) {
+	use tern_surface::Haptic::{Light, Success};
+	for i in (0..outputs.len()).rev() {
+		let paired = match &outputs[i] {
+			Output::Haptic(Light | Success) => {
+				matches!(
+					&outputs[..i],
+					[.., Output::Copy { .. }] | [.., Output::Copy { .. }, Output::Open { .. }]
+				) || matches!(&outputs[i..], [Output::Haptic(Light), Output::Copy { .. }, ..])
+			},
+			_ => false,
+		};
+		if paired {
+			outputs.remove(i);
+		}
+	}
+}
+
 /// Does what the views asked of the window.
 pub fn answer(app: &mut Tern, asks: Vec<Ask>) {
 	for ask in asks {
 		match ask {
 			Ask::Copy(text) => {
 				app.ui.copy(text);
-				super::touch::haptic(app, super::touch::Haptic::Success);
+				super::touch::action(app, super::touch::Haptic::Success);
 			},
 			Ask::Canvas { pane, event } => crate::plugins::canvas_event(app, pane, event),
 			Ask::Note { pane, owner, id, act } => {

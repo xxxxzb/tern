@@ -523,8 +523,12 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 					app.render();
 					return;
 				}
+				let mut closed = false;
 				for target in targets {
-					guard::perform(app, target);
+					closed |= guard::perform(app, target);
+				}
+				if cfg!(target_env = "ohos") && closed {
+					super::touch::action(app, super::touch::Haptic::Light);
 				}
 				app.render();
 			});
@@ -856,6 +860,8 @@ pub fn pair(app: &mut Tern, link: crate::daemon::remote::pair::Link) {
 				if let Some(open) = app.asks.pairing.take() {
 					open.close(&mut app.ui);
 				}
+				#[cfg(target_env = "ohos")]
+				super::touch::action(app, super::touch::Haptic::Light);
 				super::pair::pair(app, &link);
 				app.render();
 			});
@@ -1016,6 +1022,14 @@ fn answer(app: &mut Tern, ask: Ask, result: &DialogResult) {
 	let DialogResult::Message { button, .. } = *result else {
 		return;
 	};
+	#[cfg(target_env = "ohos")]
+	let feedback = match (&ask, button) {
+		(Ask::Copy { target: ClipboardTarget::Clipboard, .. }, 0) | (Ask::Link { .. }, 1) => {
+			Some(super::touch::Haptic::Success)
+		},
+		(Ask::Quit { .. }, _) => None,
+		_ => Some(super::touch::Haptic::Light),
+	};
 	match ask {
 		Ask::Copy { target: ClipboardTarget::Clipboard, clip, .. } if button == 0 => {
 			super::copy(app, clip);
@@ -1069,6 +1083,10 @@ fn answer(app: &mut Tern, ask: Ask, result: &DialogResult) {
 			}
 		},
 		_ => return,
+	}
+	#[cfg(target_env = "ohos")]
+	if let Some(feel) = feedback {
+		super::touch::action(app, feel);
 	}
 	app.render();
 }

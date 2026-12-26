@@ -70,6 +70,13 @@ pub fn haptic(app: &mut Tern, h: Haptic) {
 	}
 }
 
+/// A discrete action also feels the same on wide HarmonyOS touch layouts.
+pub(super) fn action(app: &mut Tern, h: Haptic) {
+	if phone::on(app) || (cfg!(target_env = "ohos") && phone::client(app)) {
+		app.system.haptic(h.feedback());
+	}
+}
+
 /// A virtualized list's row stride (px) for rows `desktop` px tall on the
 /// desktop.
 ///

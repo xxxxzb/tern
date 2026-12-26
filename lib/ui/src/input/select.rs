@@ -1463,6 +1463,7 @@ pub(super) fn copy(doc: &mut Document) -> bool {
 		return false;
 	}
 	doc.input.copied = Some(text);
+	doc.emit(doc.root(), super::SelectionAction::Copied);
 	true
 }
 

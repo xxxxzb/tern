@@ -54,6 +54,35 @@ fn page_routes_follow_forwarding_and_reused_host_slots() {
 	assert!(Routes::snapshot(&mut cache, &session).hosts.is_empty());
 }
 
+#[test]
+fn a_surface_copy_keeps_one_acknowledgment_and_unrelated_feedback() {
+	use tern_surface::Haptic::{Light, Medium, Selection, Success};
+
+	let copy = || Output::Copy { text: "text".into(), node: None };
+	let mut outputs = vec![
+		Output::Haptic(Medium),
+		copy(),
+		Output::Haptic(Light),
+		Output::Haptic(Selection),
+		copy(),
+		Output::Open { target: "https://example.com".into(), mods: Modifiers::default() },
+		Output::Haptic(Success),
+		Output::Haptic(Medium),
+		Output::Haptic(Light),
+		copy(),
+	];
+	remove_copy_echoes(&mut outputs);
+	assert!(matches!(outputs.as_slice(), [
+		Output::Haptic(Medium),
+		Output::Copy { .. },
+		Output::Haptic(Selection),
+		Output::Copy { .. },
+		Output::Open { .. },
+		Output::Haptic(Medium),
+		Output::Copy { .. },
+	]));
+}
+
 const RECORDING: &str = r##"{"t":1,"dir":"out","verb":"o","body":{"id":"s:1","mode":"inline"}}
 {"t":1,"dir":"out","verb":"t","body":{"sf":"s:1","dark":{"accent":"#8abeb7"}}}
 {"t":2,"dir":"in","verb":"e","body":{"ev":"ack","sf":"s:1","s":1}}

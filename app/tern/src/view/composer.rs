@@ -883,6 +883,8 @@ fn edit(app: &mut Tern, op: EditOp<'_>) -> Option<bool> {
 		&& let Some(view) = views.editing(term)
 	{
 		system.set_clipboard(view.clipboard(copied, term.screen().surfaces()));
+		#[cfg(target_env = "ohos")]
+		super::touch::action(app, super::touch::Haptic::Success);
 	}
 	keep_draft(app, id, wake);
 	publish(app);

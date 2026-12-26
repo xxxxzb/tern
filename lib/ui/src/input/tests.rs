@@ -5935,6 +5935,34 @@ fn a_hold_taller_than_its_scroller_presses_in_about_the_part_showing() {
 	send(&mut app, touch_up(1, 50.0, 50.0), Some(t));
 }
 
+#[test]
+fn selection_actions_fire_once_for_a_hold_and_a_copy_but_not_extension_or_empty_copy() {
+	let (mut app, input) = field_app();
+	app.ui.set_input_value(input, "hello brave");
+	app.ui.host.caps.edit_menus = true;
+	app.ui.host.caps.selection_handles = crate::SelectionHandles::Teardrop;
+	app.ui.update(0.0);
+	let root = app.ui.root();
+	app.ui.on_action(root, |doc, action: &SelectionAction| {
+		push_log(doc, match action {
+			SelectionAction::Word => "word",
+			SelectionAction::Copied => "copy",
+		});
+		true
+	});
+	assert!(!command(&mut app, EditCommand::Copy));
+	send(&mut app, touch_down(1, 2.0, 5.0), Some(input));
+	app.ui.update(tuning().long_press_ms);
+	app.ui.run_callbacks();
+	app.ui.drain_work();
+	assert_eq!(app.log, ["word"]);
+	send(&mut app, touch_move(1, 180.0, 5.0), Some(input));
+	send(&mut app, touch_up(1, 180.0, 5.0), Some(input));
+	assert!(command(&mut app, EditCommand::Copy));
+	app.ui.drain_work();
+	assert_eq!(app.log, ["word", "copy"]);
+}
+
 /// A finger held on selectable text selects the word under it instead of
 /// opening the context menu, its moves extend the selection by words, and
 /// its lift offers Copy: the host's edit menu beside the selection, or,

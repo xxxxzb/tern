@@ -52,7 +52,7 @@ pub fn menu(app: &mut Tern, pane: u64, anchor: NodeId) {
 		item(&tr!("stage.attach.take_photo"), Icon::Camera, PickSource::Camera),
 		item(&tr!("stage.attach.choose_files"), Icon::Folder, PickSource::Files),
 	]);
-	if menus::toggle_above(app, anchor, menu).is_some() {
+	if menus::toggle_above(app, anchor, menu).is_some() && !cfg!(target_env = "ohos") {
 		super::touch::haptic(app, Haptic::Light);
 	}
 }

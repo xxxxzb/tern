@@ -899,6 +899,17 @@ pub(super) fn cancel(doc: &mut Document, id: u32) -> bool {
 	}
 }
 
+fn held_selection(doc: &mut Document, owner: Owner) {
+	doc.input.touch.select = Some(owner);
+	let selected = match &doc.input.drag {
+		Some(Drag::Host { origin: (a, b), .. }) => a != b,
+		_ => handles::selected(doc) == Some(owner),
+	};
+	if selected {
+		doc.emit(doc.root(), super::SelectionAction::Word);
+	}
+}
+
 /// The held press's long-press time came: selects the word under it when it
 /// is over selectable text (or, where touch selects there, in a field or
 /// the focused input's host text), else opens the context menu with a
@@ -932,7 +943,7 @@ pub(super) fn long_press(doc: &mut Document) -> bool {
 			&& let Some(origin) = host_text::select_word(doc, node, press.pos)
 		{
 			doc.input.drag = Some(Drag::Host { node, origin });
-			doc.input.touch.select = Some(Owner::Host(node));
+			held_selection(doc, Owner::Host(node));
 			return true;
 		}
 		let field = doc
@@ -945,7 +956,7 @@ pub(super) fn long_press(doc: &mut Document) -> bool {
 			}
 			if let Some(drag) = field::select_word(doc, node, press.pos) {
 				doc.input.drag = Some(drag);
-				doc.input.touch.select = Some(Owner::Field(node));
+				held_selection(doc, Owner::Field(node));
 				return true;
 			}
 		}
@@ -964,7 +975,7 @@ pub(super) fn long_press(doc: &mut Document) -> bool {
 		&& let Some(drag) = select::pointer_down(doc, press.target, press.pos, 2, false)
 	{
 		doc.input.drag = Some(drag);
-		doc.input.touch.select = Some(Owner::Text);
+		held_selection(doc, Owner::Text);
 		return true;
 	}
 	let menu = assist::context_menu(doc, press.target, press.pos, press.pointer);

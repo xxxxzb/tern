@@ -539,6 +539,7 @@ fn copy(doc: &mut Document, node: NodeId) -> bool {
 	}
 	let text = input.value[start..end].to_owned();
 	doc.input.copied = Some(text);
+	doc.emit(doc.root(), super::SelectionAction::Copied);
 	true
 }
 

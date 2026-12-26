@@ -4,7 +4,8 @@
 //! terminal selects it with handles
 //! ([`stencil_termview::TermHost::touch_select`]); this module answers the
 //! grid's [`TouchSelect`] moments: a light impact when the selection starts, a
-//! selection tick per row a dragged handle crosses, and a glass pill in the
+//! selection tick per row a dragged handle crosses (except on HarmonyOS),
+//! and a glass pill in the
 //! shape of iOS's edit menu hung from the selected rows
 //! ([`Grid::selection_anchor`](stencil_termview::Grid::selection_anchor): above
 //! them, below them when there is no room), which follows them as
@@ -37,6 +38,19 @@ const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/term-select.cs
 /// menu rebuilds under the phone shell, so the policy is window-wide.
 pub(in crate::view) fn install(app: &mut Tern) {
 	stencil_kit::add_sheets(&mut app.ui, &[SHEET]);
+	#[cfg(target_env = "ohos")]
+	{
+		use stencil_ui::input::SelectionAction;
+		let root = app.ui.root();
+		app.ui.on_action(root, |doc, action: &SelectionAction| {
+			let feel = match action {
+				SelectionAction::Word => Haptic::Light,
+				SelectionAction::Copied => Haptic::Success,
+			};
+			super::defer(doc, move |app| touch::action(app, feel));
+			true
+		});
+	}
 }
 
 /// The edit menu's state.
@@ -64,11 +78,15 @@ struct Menu {
 pub fn event(app: &mut Tern, id: u64, what: TouchSelect) {
 	match what {
 		TouchSelect::Started => {
-			touch::haptic(app, Haptic::Light);
+			touch::action(app, Haptic::Light);
 			show(app, id);
 		},
 		TouchSelect::Released | TouchSelect::Tapped => show(app, id),
-		TouchSelect::Row => touch::haptic(app, Haptic::Selection),
+		TouchSelect::Row => {
+			if !cfg!(target_env = "ohos") {
+				touch::haptic(app, Haptic::Selection);
+			}
+		},
 		TouchSelect::Grabbed | TouchSelect::Cleared => close(app),
 	}
 }
@@ -157,7 +175,7 @@ fn show(app: &mut Tern, id: u64) {
 	);
 	item(app, one, &tr!("phone.term_select.copy"), "ts-copy", move |app| {
 		if super::keys::copy(app, id) {
-			touch::haptic(app, Haptic::Success);
+			touch::action(app, Haptic::Success);
 		}
 		close(app);
 	});

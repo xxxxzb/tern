@@ -990,6 +990,15 @@ impl std::fmt::Debug for dyn SourceCopy {
 	}
 }
 
+/// A long press selected text, or the user copied a selection to the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionAction {
+	/// A nonempty selection was made by a long press.
+	Word,
+	/// Selected text was submitted to the clipboard.
+	Copied,
+}
+
 /// The system edit menu of a document.
 ///
 /// The system edit menu a document asks the host to show
