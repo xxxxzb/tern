@@ -526,6 +526,9 @@ pub fn boot(mode: Mode) {
 /// to share the window's store.
 #[cfg(native)]
 pub fn use_window_store() {
+	#[cfg(target_env = "ohos")]
+	WINDOW.get_or_init(Secrets::platform);
+	#[cfg(not(target_env = "ohos"))]
 	WINDOW.get_or_init(|| {
 		let state =
 			stencil_os::user::Env::current().state_dir(&stencil_platform::app_identity().name);

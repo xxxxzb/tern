@@ -7,7 +7,7 @@
 //! decode) and premultiplied RGBA (to show) when asked. Frames the sink is
 //! too slow for are skipped, never queued. Dropping the [`Camera`] stops it.
 //!
-//! Android (`camera2`) and iOS (`AVFoundation`) ask the user first
+//! Android, iOS and `HarmonyOS` ask the user first
 //! ([`access`], [`request_access`]). Elsewhere [`SUPPORTED`] is false and
 //! [`open`] fails with [`CameraError::Unsupported`].
 
@@ -132,6 +132,11 @@ pub fn access() -> bool {
 	imp::access()
 }
 
+#[cfg(target_env = "ohos")]
+pub use imp::set_permission_requester;
+#[cfg(target_env = "ohos")]
+pub(crate) use stream::lifecycle;
+
 /// Asks the user to let the app use the camera; `done` hears the answer on
 /// some thread. Answers at once when the app already may, or the system
 /// will not ask again.
@@ -232,6 +237,16 @@ fn rgb(y: u8, cb: u8, cr: u8) -> [u8; 4] {
 use crate::android::camera as imp;
 #[cfg(target_os = "ios")]
 use crate::ios::camera as imp;
+
+#[cfg(target_env = "ohos")]
+#[path = "ohos/camera.rs"]
+mod imp;
+#[cfg(any(target_env = "ohos", all(test, native)))]
+#[path = "ohos/camera/stream.rs"]
+mod stream;
+#[cfg(any(test, target_env = "ohos"))]
+#[path = "ohos/camera/yuv.rs"]
+mod yuv;
 
 #[cfg(hosts)]
 mod imp {

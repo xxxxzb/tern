@@ -91,10 +91,10 @@ use crate::{
 
 /// How long the platform's quit may take to end the process after `quit`
 /// before it is cut short ([`watch_exit`]).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 /// Time the log writer gets for the stall's error line before the kill.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const LOG_DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
 /// How often a pending wait is re-checked (s).
 const POLL_S: f64 = 0.05;
@@ -775,7 +775,7 @@ fn close_endpoint() {
 /// Ends the process when the platform's quit has not [`EXIT_GRACE`] after
 /// `quit` (a teardown step stuck, e.g. on a loaded machine): logs it, then
 /// kills the process, as nothing else would end it.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn watch_exit() {
 	std::thread::sleep(EXIT_GRACE);
 	tracing::error!(
@@ -788,7 +788,7 @@ fn watch_exit() {
 }
 
 /// Phone apps do not quit ([`Control::Quit`] refuses), so nothing to watch.
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 const fn watch_exit() {}
 
 /// Sends a reply now, or parks it until `wait` is over.

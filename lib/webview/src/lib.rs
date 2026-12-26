@@ -36,7 +36,7 @@ mod commands;
 mod convert;
 mod extension;
 mod i18n;
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(desktop)]
 mod page_menu;
 mod screen;
 mod slot;

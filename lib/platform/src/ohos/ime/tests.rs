@@ -1,0 +1,206 @@
+use std::cell::RefCell;
+
+use super::editor::{Editor, Target};
+use crate::{Event, Key, TextField, TextInput};
+
+fn utf16(text: &str) -> Vec<u16> {
+	text.encode_utf16().collect()
+}
+
+fn field(text: &str, selection: (usize, usize)) -> TextInput {
+	TextInput {
+		field: Some(TextField { text: text.into(), selection, ..TextField::default() }),
+		..TextInput::default()
+	}
+}
+
+fn marked(text: &str, index: usize) -> Event {
+	Event::Preedit { text: text.into(), cursor: (!text.is_empty()).then_some((index, index)) }
+}
+
+fn taps(events: &[Event]) -> Vec<Key> {
+	events
+		.chunks(2)
+		.map(|pair| match pair {
+			[Event::Key { key, down: true, .. }, Event::Key { key: up, down: false, .. }]
+				if key == up =>
+			{
+				*key
+			},
+			_ => panic!("unexpected key sequence {pair:?}"),
+		})
+		.collect()
+}
+
+#[test]
+fn candidate_replaces_pinyin_once_even_when_finish_follows_insert() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	assert!(e.preview(&utf16("ni"), -1, -1, send));
+	assert!(e.preview(&utf16("hao"), 2, 2, send));
+	e.insert(Target::Terminal, &utf16("你好"), send);
+	e.finish(Target::Terminal, send);
+	assert_eq!(events.take(), [
+		marked("ni", 2),
+		marked("nihao", 5),
+		marked("", 0),
+		Event::Text("你好".into())
+	]);
+	e.insert(Target::Terminal, &utf16("好"), send);
+	e.insert(Target::Terminal, &utf16("好"), send);
+	assert_eq!(events.take(), [Event::Text("好".into()), Event::Text("好".into())]);
+}
+
+#[test]
+fn finish_commits_only_the_remaining_preview() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	e.sync(&field("😀。", (4, 4)));
+	assert!(e.preview(&utf16("hao"), -1, -1, send));
+	assert!(e.preview(&utf16("好"), 2, 5, send));
+	e.sync(&field("😀。", (4, 4)));
+	assert_eq!(e.surrounding(true, 3), utf16("😀好"));
+	assert_eq!(e.surrounding(false, 2), utf16("。"));
+	e.finish(Target::Field, send);
+	e.finish(Target::Field, send);
+	assert_eq!(events.take(), [
+		marked("hao", 3),
+		marked("好", 3),
+		marked("", 0),
+		Event::Text("好".into())
+	]);
+}
+
+#[test]
+fn deleting_or_cancelling_a_preview_does_not_edit_the_terminal() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	assert!(e.preview(&utf16("你😀"), -1, -1, send));
+	assert!(!e.preview(&utf16("x"), 2, 2, send));
+	assert!(!e.preview(&utf16("x"), -1, 1, send));
+	e.move_cursor(3, send);
+	e.delete(Target::Terminal, false, 1, send);
+	assert!(e.preview(&[], -1, -1, send));
+	e.finish(Target::Terminal, send);
+	assert_eq!(events.take(), [
+		marked("你😀", 7),
+		marked("你😀", 3),
+		marked("你", 3),
+		marked("", 0)
+	]);
+	assert!(e.preview(&utf16("拼"), -1, -1, send));
+	e.cancel(send);
+	e.finish(Target::Terminal, send);
+	assert_eq!(events.take(), [marked("拼", 3), marked("", 0)]);
+}
+
+#[test]
+fn selection_and_replacement_use_field_bytes_and_surrounding_utf16() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	e.sync(&field("甲😀乙", (7, 7)));
+	assert!(e.surrounding(true, 1).is_empty());
+	e.select(3, 1, send);
+	assert_eq!(e.caret(), 1);
+	e.insert(Target::Field, &utf16("中"), send);
+	assert_eq!(events.take(), [Event::SelectText { anchor: 7, focus: 3 }, Event::Text("中".into())]);
+	assert_eq!(e.surrounding(true, 2), utf16("甲中"));
+	assert_eq!(e.surrounding(false, 1), utf16("乙"));
+	e.delete(Target::Field, true, 1, send);
+	e.delete(Target::Field, false, 1, send);
+	assert_eq!(taps(&events.take()), [Key::Backspace, Key::Delete]);
+	assert_eq!(e.surrounding(true, 5), utf16("甲"));
+	assert!(e.surrounding(false, 5).is_empty());
+}
+
+#[test]
+fn deleting_multiple_units_selects_the_whole_range_before_one_backspace() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	e.sync(&field("甲😀乙", (10, 10)));
+	e.delete(Target::Field, true, 3, |ev| events.borrow_mut().push(ev));
+	let events = events.take();
+	assert_eq!(events[0], Event::SelectText { anchor: 3, focus: 10 });
+	assert_eq!(taps(&events[1..]), [Key::Backspace]);
+	assert_eq!(e.surrounding(true, 10), utf16("甲"));
+}
+
+#[test]
+fn backward_selection_inside_a_preview_keeps_the_focus_before_the_emoji() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	assert!(e.preview(&utf16("中😀"), -1, -1, send));
+	e.select(3, 1, send);
+	assert_eq!(e.caret(), 1);
+	assert_eq!(events.take(), [marked("中😀", 7), Event::Preedit {
+		text:   "中😀".into(),
+		cursor: Some((7, 3)),
+	}]);
+}
+
+#[test]
+fn terminal_receives_key_pairs_and_multiline_paste_stays_text() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	e.delete(Target::Terminal, true, 1, send);
+	e.delete(Target::Terminal, false, 1, send);
+	e.move_cursor(4, send);
+	e.insert(Target::Terminal, &utf16("\n"), send);
+	assert_eq!(taps(&events.take()), [Key::Backspace, Key::Delete, Key::Right, Key::Enter]);
+	for text in ["pwd\n", "pwd\r\n", "\r\n", "一\n二\n"] {
+		e.insert(Target::Terminal, &utf16(text), send);
+		assert_eq!(events.take(), [Event::Text(text.into())]);
+	}
+}
+
+#[test]
+fn a_field_commit_with_a_line_break_preserves_the_text_and_caret() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	e.sync(&field("甲乙", (3, 3)));
+	assert!(e.preview(&utf16("ni"), -1, -1, send));
+	e.insert(Target::Field, &utf16("你\n"), send);
+	assert_eq!(events.take(), [marked("ni", 2), marked("", 0), Event::Text("你\n".into())]);
+	assert_eq!(e.surrounding(true, 5), utf16("甲你\n"));
+	assert_eq!(e.surrounding(false, 5), utf16("乙"));
+}
+
+#[test]
+fn secrets_are_never_read_back() {
+	let mut e = Editor::default();
+	let mut input = field("abc", (1, 1));
+	input.secret = true;
+	e.sync(&input);
+	let events = RefCell::new(Vec::new());
+	e.insert(Target::of(&input), &utf16("密"), |ev| events.borrow_mut().push(ev));
+	assert_eq!(events.take(), [Event::Text("密".into())]);
+	let send = |ev| events.borrow_mut().push(ev);
+	e.move_cursor(3, send);
+	e.delete(Target::of(&input), true, 2, send);
+	assert_eq!(taps(&events.take()), [Key::Left, Key::Backspace, Key::Backspace]);
+	assert!(e.surrounding(true, 8).is_empty());
+	assert!(e.surrounding(false, 8).is_empty());
+}
+
+#[test]
+fn cursor_queries_follow_moves_and_empty_replacements_before_the_next_frame() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	e.sync(&field("中😀A", (7, 7)));
+	e.move_cursor(3, send);
+	assert_eq!(taps(&events.take()), [Key::Left]);
+	assert_eq!(e.surrounding(true, 10), utf16("中"));
+	e.select(1, 3, send);
+	assert_eq!(events.take(), [Event::SelectText { anchor: 3, focus: 7 }]);
+	e.insert(Target::Field, &[], send);
+	assert_eq!(e.surrounding(false, 10), utf16("A"));
+	assert_eq!(taps(&events.take()), [Key::Backspace]);
+}

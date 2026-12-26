@@ -531,7 +531,7 @@ pub fn latin_key(key: Key, code: Code) -> Key {
 
 /// Byte offset in `text` of the UTF-16 code unit index `index` (clamped).
 /// Wayland's input method speaks UTF-8 offsets: Linux has no use for it.
-#[cfg(not(all(target_os = "linux", not(test))))]
+#[cfg(not(all(linux_desktop, not(test))))]
 pub fn utf16_to_byte(text: &str, index: usize) -> usize {
 	let mut units = 0;
 	for (byte, ch) in text.char_indices() {

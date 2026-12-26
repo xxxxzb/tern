@@ -595,7 +595,7 @@ impl Clipboard for Host {
 		self.clipboard_flavors(types)
 	}
 
-	#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+	#[cfg(desktop)]
 	fn detach(&self) -> Option<Box<dyn Clipboard + Send>> {
 		Some(self.clipboard_reader())
 	}
