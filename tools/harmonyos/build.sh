@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+action=${1-build}
+variant_mode=${2-}
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+if (( $# > 1 )); then
+    [[ $# == 2 && ( $variant_mode == --release || $variant_mode == --release-compressed ) ]] ||
+        fail "Use build, sign or install with --release or --release-compressed."
+    case "$action" in
+        build|sign|install) ;;
+        check) [[ $variant_mode == --release ]] || fail "Use check [--release]." ;;
+        *) fail "$action does not accept a build mode." ;;
+    esac
+fi
+
 source tools/harmonyos/env.sh
 
 out="$PWD/target/harmonyos"
@@ -8,12 +26,17 @@ sign="$PWD/tools/harmonyos/sign.ts"
 sdk="$DEVECO_SDK_HOME/default/openharmony"
 rust=(--locked -p tern --lib --no-default-features --target "$target")
 bundle=io.github.xxxxzb.tern
-action=${1:-build}
-
-fail() {
-    echo "$*" >&2
-    exit 1
-}
+mode=debug
+profile=debug
+link=-Wl,-z,defs,-soname,libtern.so
+if [[ -n $variant_mode ]]; then
+    mode=release
+    profile=ci
+    out="$out/${variant_mode#--}"
+    link+=,--pack-dyn-relocs=relr
+    rust+=(--profile "$profile" --config 'profile.ci.debug=false'
+           --config 'profile.ci.opt-level="s"' --config 'profile.ci.package."*".opt-level="s"')
+fi
 
 device() {
     local id
@@ -93,7 +116,7 @@ if [[ $action != build && ! -f $config ]]; then
 elif [[ $action == install ]]; then
     device
 fi
-cargo rustc "${rust[@]}" --crate-type cdylib -- -C link-arg=-Wl,-z,defs,-soname,libtern.so
+cargo rustc "${rust[@]}" --crate-type cdylib -- -C link-arg="$link"
 umask 077
 mkdir -p "$out"
 export LC_ALL=C
@@ -101,6 +124,14 @@ stage=$(mktemp -d "$out/stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Tern"
 rsync -a --exclude .gitignore tools/harmonyos/project/ "$app/"
+if [[ $variant_mode == --release-compressed ]]; then
+    bun -e '
+        const file = Bun.file(process.argv[1]);
+        const config = await file.json();
+        config.properties = { ...config.properties, "ohos.pack.compressLevel": "ultimate" };
+        await Bun.write(file, JSON.stringify(config));
+    ' "$app/hvigor/hvigor-config.json5"
+fi
 if [[ ${TERN_OHOS_FLOAT_VIEW:-0} == 1 ]]; then
     bun -e '
         const manifest = Bun.file(process.argv[1]);
@@ -122,7 +153,7 @@ mkdir -p "$app/AppScope/resources/base/media"
 cp app/tern/assets/icon/web/icon-maskable-512.png "$app/AppScope/resources/base/media/tern.png"
 libs="$app/entry/libs/arm64-v8a"
 mkdir -p "$libs"
-"$llvm/llvm-strip" --strip-unneeded -o "$libs/libtern.so" "target/$target/debug/libtern.so"
+"$llvm/llvm-strip" --strip-unneeded -o "$libs/libtern.so" "target/$target/$profile/libtern.so"
 if "$llvm/llvm-readelf" -d "$libs/libtern.so" | grep -F 'libc++_shared.so' >/dev/null; then
     cp "$OHOS_NDK_HOME/llvm/lib/aarch64-linux-ohos/libc++_shared.so" "$libs/"
 fi
@@ -134,7 +165,7 @@ if [[ $action != build ]]; then
     bun "$sign" "$config"
     suffix=signed
 fi
-hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
+hvigorw --mode module -p product=default -p module=entry@default -p buildMode="$mode" assembleHap --no-daemon
 hap="$app/entry/build/default/outputs/default/entry-default-$suffix.hap"
 test -s "$hap" || fail "No $suffix HAP produced."
 unzip -tq "$hap"

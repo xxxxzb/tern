@@ -1,5 +1,29 @@
 # HarmonyOS port verification
 
+## Release package size, 2026-12-26
+
+The [release commands](README.md#build-a-smaller-hap) produced these
+signed ARM64 HAPs with Float View, Floating Ball and private Push Kit
+enabled. Sizes are file lengths for one final artifact per mode.
+
+| Build | Bytes | MiB | Reduction from debug |
+| --- | ---: | ---: | ---: |
+| Installed debug build at `6a93899ec` | 404,237,250 | 385.51 | |
+| `--release` | 231,830,171 | 221.09 | 42.65% |
+| `--release-compressed` | 77,240,853 | 73.66 | 80.89% |
+
+The packaged Rust library shrank from 397,154,960 to 226,252,008 bytes.
+Compression reduced its archive entry to 74,421,964 bytes. Both release
+HAPs contained identical native libraries, ArkTS bytecode and resources
+after extraction. The SDK verified both signatures. The certificate chain,
+profile, permissions, private gateway settings and all 31 bridge imports
+and exports matched the debug build.
+
+The release target passed `cargo check`. The default debug build and 535
+host tests passed. Neither release HAP has been installed on a phone yet.
+Pairing, input, session recovery, floating controls and notification delivery
+still need a device check. Installed storage and runtime speed are unmeasured.
+
 ## Phone input and connection recovery, 2026-12-26
 
 **On the phone.** On build `2aa7fe9ab`, pressing Backspace in the drawer

@@ -703,10 +703,10 @@ tern-ios-sim *args:
 # HarmonyOS
 # ---------------------------------------------------------------------------
 
-# Build target/harmonyos/Tern-unsigned.hap or run doctor, check, sign, install, pair or logs.
+# Build a debug HAP by default. Use sign --release or sign --release-compressed for an optimized HAP.
 [group('harmonyos')]
-tern-harmonyos action="build":
-    tools/harmonyos/build.sh {{quote(action)}}
+tern-harmonyos action="build" mode="":
+    tools/harmonyos/build.sh {{quote(action)}} {{ if mode == "" { "" } else { quote(mode) } }}
 
 # ---------------------------------------------------------------------------
 # Android

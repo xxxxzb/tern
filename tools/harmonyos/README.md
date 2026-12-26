@@ -27,6 +27,29 @@ just tern-harmonyos         # build target/harmonyos/Tern-unsigned.hap
 the app. The script checks the archive, both ARM64 libraries, and the
 bridge's OHOS imports against Rust exports.
 
+## Build a smaller HAP
+
+Append `--release` to `check`, `build`, `sign` or `install`. Keep the feature
+switches and signing profile you used for the app on the phone. For example,
+with both floating permissions and the private Push Kit gateway configured,
+run these commands from the repository root.
+
+```sh
+TERN_OHOS_FLOAT_BALL=1 TERN_OHOS_PRIVATE_PUSH=1 just tern-harmonyos sign --release
+TERN_OHOS_FLOAT_BALL=1 TERN_OHOS_PRIVATE_PUSH=1 just tern-harmonyos sign --release-compressed
+```
+
+Use `target/harmonyos/release/Tern-ball-signed.hap` for daily use. HarmonyOS 7
+can load its native libraries directly. For a smaller download, use
+`--release-compressed` with `build`, `sign` or `install`. The HAP goes into
+`target/harmonyos/release-compressed/`. [Huawei's storage guide](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-decrease-pakage-size/)
+explains why extracting the libraries at install time can use more space.
+
+Both modes run Hvigor in release mode and optimize Rust for size with
+ThinLTO and packed relative relocations. They reuse the local signing
+identity and its expiry date. A development profile still limits which
+devices can install the HAP.
+
 ## Phone interactions
 
 On launch, Tern restores the last remote pane. A notification targets its own
