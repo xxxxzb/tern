@@ -47,7 +47,7 @@ const ACQUIRE_TIMEOUT_NS: u64 = if cfg!(target_os = "android") {
 /// Acquires in a row that time out before the swapchain is replaced: a
 /// compositor that never releases its images (NVIDIA under `KWin`'s explicit
 /// sync) would otherwise starve the window for good.
-const TIMEOUTS_BEFORE_REPLACING: u8 = 3;
+const TIMEOUTS_BEFORE_REPLACING: u8 = if cfg!(target_env = "ohos") { 12 } else { 3 };
 
 /// A `VkSurfaceKHR`, destroyed after every swapchain of it.
 pub struct SurfaceHandle {
@@ -55,7 +55,7 @@ pub struct SurfaceHandle {
 	raw:     vk::SurfaceKHR,
 	/// Retained through `destroy_surface`, including when in-flight images
 	/// keep a retired swapchain alive past the window's close.
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	commits: Option<Arc<stencil_thread::CommitGate>>,
 }
 
@@ -117,6 +117,8 @@ impl Drop for SwapHandle {
 /// What acquiring and presenting share of a swapchain.
 #[derive(Debug, Default)]
 struct SwapState {
+	#[cfg(target_env = "ohos")]
+	presented:        bool,
 	/// Acquire semaphores with nothing pending, free for the next acquire.
 	/// Every other one is in `held`, a [`Drawable`] or a submission.
 	free:             Vec<vk::Semaphore>,
@@ -168,7 +170,7 @@ pub struct Swapchain {
 	/// The transform the swapchain was made with.
 	transform:  vk::SurfaceTransformFlagsKHR,
 	/// A Wayland swapchain belongs to exactly one mapping of its window.
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	generation: u64,
 	state:      Mutex<SwapState>,
 }
@@ -260,14 +262,14 @@ impl Swapchain {
 			.swapchains(&swapchains)
 			.image_indices(&indices);
 		let present = || {
-			#[cfg(target_os = "linux")]
+			#[cfg(linux_desktop)]
 			let _presenting = crate::gpu::presenting();
 			// SAFETY: the image was acquired and its present semaphore is
 			// signaled by the submission just made; the queue is the caller's.
 			// On Wayland the gate owns the surface through the entire call.
 			unsafe { loader.queue_present(queue, &info) }
 		};
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		let presented = if let Some(commits) = &self.handle.surface.commits {
 			let Some(result) = commits.present_buffer(self.generation, present) else {
 				// Unmapped since acquire. Submission already signals this
@@ -280,9 +282,13 @@ impl Swapchain {
 		} else {
 			present()
 		};
-		#[cfg(not(target_os = "linux"))]
+		#[cfg(not(linux_desktop))]
 		let presented = present();
 		let mut state = self.state.lock();
+		#[cfg(target_env = "ohos")]
+		{
+			state.presented = presented.is_ok();
+		}
 		match presented {
 			Ok(false) => {},
 			Ok(true) => {
@@ -390,6 +396,17 @@ pub struct Surface {
 	hidden:    bool,
 }
 
+#[cfg(target_env = "ohos")]
+impl crate::gpu::Surface<Vulkan> {
+	pub(crate) fn presented(&self) -> bool {
+		self
+			.raw
+			.swapchain
+			.as_ref()
+			.is_some_and(|chain| chain.state.lock().presented)
+	}
+}
+
 impl std::fmt::Debug for Surface {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("Surface")
@@ -417,10 +434,10 @@ pub unsafe fn surface(core: &Arc<Core>, target: SurfaceTarget) -> Result<Surface
 			stencil_i18n::tr!("error.the_vulkan_driver_has_no_surface_for_it").into_owned(),
 		)
 	};
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	let mut commits = None;
 	let raw = match target {
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		SurfaceTarget::Wayland { display, surface, commits: gate } => {
 			commits = Some(gate);
 			let loader = instance.wayland.as_ref().ok_or_else(unsupported)?;
@@ -430,7 +447,7 @@ pub unsafe fn surface(core: &Arc<Core>, target: SurfaceTarget) -> Result<Surface
 			// SAFETY: the caller keeps the display and surface alive.
 			unsafe { loader.create_wayland_surface(&info, None) }
 		},
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		SurfaceTarget::Xcb { connection, window, .. } => {
 			let loader = instance.xcb.as_ref().ok_or_else(unsupported)?;
 			let info = vk::XcbSurfaceCreateInfoKHR::default()
@@ -438,6 +455,13 @@ pub unsafe fn surface(core: &Arc<Core>, target: SurfaceTarget) -> Result<Surface
 				.window(window.get());
 			// SAFETY: the caller keeps the connection and window alive.
 			unsafe { loader.create_xcb_surface(&info, None) }
+		},
+		#[cfg(target_env = "ohos")]
+		SurfaceTarget::Window(window) => {
+			let create = instance.ohos.ok_or_else(unsupported)?;
+			// SAFETY: the caller retains this OHNativeWindow until the surface is
+			// destroyed.
+			unsafe { super::ohos::surface(create, instance.raw.handle(), window) }
 		},
 		#[cfg(target_os = "android")]
 		SurfaceTarget::Window(window) => {
@@ -468,7 +492,7 @@ pub unsafe fn surface(core: &Arc<Core>, target: SurfaceTarget) -> Result<Surface
 	let handle = Arc::new(SurfaceHandle {
 		core: Arc::clone(core),
 		raw,
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		commits,
 	});
 	let loader = instance.surface.as_ref().ok_or_else(unsupported)?;
@@ -728,7 +752,7 @@ impl backend::Surface<Vulkan> for Surface {
 			images: textures,
 			present,
 			transform,
-			#[cfg(target_os = "linux")]
+			#[cfg(linux_desktop)]
 			generation: self
 				.handle
 				.commits
@@ -750,7 +774,7 @@ impl backend::Surface<Vulkan> for Surface {
 		let Some(swapchain) = self.swapchain.clone() else {
 			return Acquired::Outdated;
 		};
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		if let Some(commits) = &self.handle.commits {
 			let Some(generation) = commits.acquire() else {
 				return Acquired::Occluded;
@@ -766,6 +790,10 @@ impl backend::Surface<Vulkan> for Surface {
 			return Acquired::Lost;
 		}
 		let mut state = swapchain.state.lock();
+		#[cfg(target_env = "ohos")]
+		{
+			state.presented = false;
+		}
 		if state.lost {
 			return Acquired::Lost;
 		}
@@ -853,7 +881,7 @@ impl Swapchain {
 		let surface = Arc::new(SurfaceHandle {
 			core: Arc::clone(core),
 			raw: vk::SurfaceKHR::null(),
-			#[cfg(target_os = "linux")]
+			#[cfg(linux_desktop)]
 			commits: None,
 		});
 		let handle =
@@ -872,7 +900,7 @@ impl Swapchain {
 			present: vec![present],
 			fresh: vec![AtomicBool::new(false)],
 			transform: vk::SurfaceTransformFlagsKHR::IDENTITY,
-			#[cfg(target_os = "linux")]
+			#[cfg(linux_desktop)]
 			generation: 0,
 			state: Mutex::default(),
 		})

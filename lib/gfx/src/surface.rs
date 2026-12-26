@@ -1,12 +1,12 @@
 //! Window presentation target: a `CAMetalLayer` on macOS and iOS, a Win32
 //! window (a DXGI flip-model swapchain on a `DirectComposition` visual over
 //! its client area, below its child windows) on Windows, a Wayland surface
-//! or an X window on Linux, an `ANativeWindow` on Android, an HTML canvas on
-//! wasm32.
+//! or an X window on Linux, an `ANativeWindow` on Android, an `OHNativeWindow`
+//! on HarmonyOS, an HTML canvas on wasm32.
 
 #[cfg(windows)]
 use std::num::NonZeroIsize;
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 use std::num::NonZeroU32;
 #[cfg(any(
 	target_os = "macos",
@@ -99,13 +99,18 @@ pub enum Acquired {
 }
 
 /// A presentable swapchain on a `CAMetalLayer`, a Win32 window, a Wayland
-/// surface, an X window, an `ANativeWindow` or an HTML canvas.
+/// surface, an X window, an `ANativeWindow`, an `OHNativeWindow` or an HTML
+/// canvas.
 #[derive(Debug)]
 pub struct Surface {
-	inner:                 gpu::Surface,
+	pub(crate) inner:      gpu::Surface,
 	/// How it is, or is to be, set up; its size is the last one asked for.
 	pub(crate) config:     SurfaceConfig,
 	pub(crate) configured: bool,
+	#[cfg(target_env = "ohos")]
+	pub(crate) needs_swap: bool,
+	#[cfg(target_env = "ohos")]
+	lost:                  bool,
 	/// Optional content placement inside a larger native surface, device
 	/// pixels `[left, top, width, height]`; other hosts use the full surface.
 	pub(crate) content:    Option<[u32; 4]>,
@@ -174,7 +179,7 @@ impl Surface {
 	///
 	/// # Errors
 	/// [`Error::CreateSurface`] or [`Error::NoSurfaceFormat`].
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	pub unsafe fn from_wayland(
 		gpu: &Gpu,
 		display: NonNull<c_void>,
@@ -202,7 +207,7 @@ impl Surface {
 	///
 	/// # Errors
 	/// [`Error::CreateSurface`] or [`Error::NoSurfaceFormat`].
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	pub unsafe fn from_xcb(
 		gpu: &Gpu,
 		connection: NonNull<c_void>,
@@ -229,6 +234,20 @@ impl Surface {
 	pub unsafe fn from_android_window(gpu: &Gpu, window: NonNull<c_void>) -> Result<Self, Error> {
 		// SAFETY: the caller guarantees the window is live and outlives the
 		// surface.
+		let inner = unsafe { gpu.device.surface(SurfaceTarget::Window(window)) }?;
+		Self::new(inner)
+	}
+
+	/// Wraps an XComponent's `OHNativeWindow`.
+	///
+	/// # Safety
+	/// `window` must stay live until the returned surface is dropped.
+	///
+	/// # Errors
+	/// [`Error::CreateSurface`] or [`Error::NoSurfaceFormat`].
+	#[cfg(target_env = "ohos")]
+	pub unsafe fn from_ohos_window(gpu: &Gpu, window: NonNull<c_void>) -> Result<Self, Error> {
+		// SAFETY: the caller keeps the native window alive for the surface.
 		let inner = unsafe { gpu.device.surface(SurfaceTarget::Window(window)) }?;
 		Self::new(inner)
 	}
@@ -285,12 +304,22 @@ impl Surface {
 			inner,
 			config,
 			configured: false,
+			#[cfg(target_env = "ohos")]
+			needs_swap: true,
+			#[cfg(target_env = "ohos")]
+			lost: false,
 			content: None,
 			translucent: caps.translucent,
 			pacings: caps.pacings,
 			#[cfg(native)]
 			showing: parking_lot::Mutex::new(None),
 		})
+	}
+
+	/// Whether the native window needs a new Vulkan surface.
+	#[cfg(target_env = "ohos")]
+	pub const fn lost(&self) -> bool {
+		self.lost
 	}
 
 	/// The swapchain pixel format.
@@ -399,6 +428,10 @@ impl Surface {
 		self.settle_courier();
 		tracing::debug!(config = ?self.config, "configuring the surface");
 		self.configured = true;
+		#[cfg(target_env = "ohos")]
+		{
+			self.needs_swap = true;
+		}
 		self.inner.configure(&self.config)
 	}
 
@@ -432,7 +465,7 @@ impl Surface {
 		// contention, Vulkan vkQueuePresentKHR on llvmpipe or with a
 		// compositor holding buffers): defer the next frame until that one
 		// lands instead of blocking the UI thread in `settle_courier()`.
-		#[cfg(any(windows, target_os = "linux"))]
+		#[cfg(any(windows, linux_desktop))]
 		if self.showing.lock().as_ref().is_some_and(Showing::busy) {
 			return false;
 		}
@@ -501,6 +534,12 @@ impl Surface {
 				},
 				gpu::Acquired::Lost => {
 					tracing::warn!(attempt, "surface lost");
+					#[cfg(target_env = "ohos")]
+					{
+						self.lost = true;
+						break;
+					}
+					#[cfg(not(target_env = "ohos"))]
 					if attempt == 0 {
 						self.reconfigure(gpu);
 					}
@@ -576,7 +615,7 @@ fn content_rect([width, height]: [u32; 2], requested: Option<[u32; 4]>) -> [u32;
 /// Without: Immediate (may tear), else Mailbox, else FIFO (always offered).
 fn pacing(offered: &[Pacing], vsync: bool) -> Pacing {
 	use Pacing::{Fifo, Immediate, Mailbox};
-	let paced = cfg!(any(target_os = "linux", target_os = "windows"));
+	let paced = cfg!(any(linux_desktop, target_os = "windows"));
 	let wanted: &[Pacing] = match (vsync, paced) {
 		(true, true) => &[Mailbox],
 		(true, false) => &[],
@@ -591,7 +630,19 @@ fn pacing(offered: &[Pacing], vsync: bool) -> Pacing {
 
 #[cfg(test)]
 mod tests {
-	use super::content_rect;
+	use super::{Pacing, content_rect, pacing};
+
+	#[test]
+	fn vsync_prefers_fifo_except_on_display_paced_desktops() {
+		use Pacing::{Fifo, Mailbox};
+		let offered = &[Fifo, Mailbox];
+		#[cfg(any(target_os = "android", target_env = "ohos"))]
+		assert_eq!(pacing(offered, true), Fifo);
+		#[cfg(any(windows, linux_desktop))]
+		assert_eq!(pacing(offered, true), Mailbox);
+		assert_eq!(pacing(&[Fifo], true), Fifo);
+		assert_eq!(pacing(offered, false), Mailbox);
+	}
 
 	#[test]
 	fn stale_or_empty_content_cannot_escape_the_surface() {

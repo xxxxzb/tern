@@ -91,12 +91,8 @@ const SCRATCH_FRAMES: u64 = 600;
 /// presents on its own GL worker thread. The other hosts present without
 /// waiting.
 #[cfg(native)]
-const SHOW_AHEAD: bool = cfg!(any(
-	target_os = "android",
-	target_os = "macos",
-	target_os = "windows",
-	target_os = "linux"
-));
+const SHOW_AHEAD: bool =
+	cfg!(any(target_os = "android", target_os = "macos", target_os = "windows", linux_desktop));
 /// The primitive shader's source up to its `paint_main`, which follows: the
 /// built-in paints' (`prim_paint.wgsl`) or a registered paint kind's.
 const PRIM_SOURCE: &str = concat!(
@@ -919,7 +915,7 @@ struct Work {
 /// Work this renderer handed its courier thread with no present
 /// ([`Renderer::submitting`]), and what ends once the courier submitted it
 /// ([`Renderer::finish_shown`]).
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, linux_desktop))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Held {
 	/// The passes of a window frame that showed nothing
@@ -1096,7 +1092,7 @@ pub struct Renderer {
 	pub(crate) ending:        bool,
 	/// Passes handed to the courier with no present, not yet landed: their
 	/// canvases end their frame once they are ([`Self::finish_shown`]).
-	#[cfg(any(windows, target_os = "linux"))]
+	#[cfg(any(windows, linux_desktop))]
 	pub(crate) held:          Option<Held>,
 	/// Time (ms) this thread waited for such frames since the last present.
 	waited_ms:                f64,
@@ -3422,7 +3418,7 @@ impl Renderer {
 			side_created: 0,
 			timings: crate::FrameTimings::default(),
 			ending: false,
-			#[cfg(any(windows, target_os = "linux"))]
+			#[cfg(any(windows, linux_desktop))]
 			held: None,
 			waited_ms: 0.0,
 			#[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -3923,6 +3919,9 @@ impl Renderer {
 	/// later present or the next draw. A frame that shows nothing has its
 	/// passes submitted on the courier too where frames are shown ahead.
 	///
+	/// HarmonyOS submits synchronously. A failed Vulkan present returns
+	/// [`Presented::Late`] so a static scene gets another try.
+	///
 	/// On Android, macOS, Windows and Linux (Vulkan) the frame is shown ahead
 	/// ([`SHOW_AHEAD`]), unless it presents inside its Core Animation
 	/// transaction: its passes go to the renderer's courier thread, which
@@ -3977,6 +3976,13 @@ impl Renderer {
 			placement:  drawn.placement,
 			background: drawn.background,
 		};
+		#[cfg(target_env = "ohos")]
+		{
+			surface.needs_swap |= self.screen.is_none();
+			if surface.needs_swap {
+				self.forget_screen();
+			}
+		}
 		if self.screen == Some(screen) {
 			// The drawable on screen already shows this frame; what the fragment
 			// canvases drew off screen still goes to the GPU.
@@ -4031,6 +4037,14 @@ impl Renderer {
 		}
 		let target = drawable.texture().clone();
 		self.submit_frame(gpu, &target, drawn, Some(drawable), None);
+		#[cfg(target_env = "ohos")]
+		{
+			if !surface.inner.presented() {
+				self.end_window_frame();
+				return Presented::Late;
+			}
+			surface.needs_swap = false;
+		}
 		self.screen = Some(screen);
 		self.present_damage_base = next_base;
 		self.end_window_frame();
@@ -4089,7 +4103,7 @@ impl Renderer {
 	/// draws nothing ([`Self::submitting`]). The frame ends with no GPU timer
 	/// lap: it stamped no end, as on this thread.
 	fn submit_unshown(&mut self, gpu: &Gpu, surface: &Surface, drawn: &mut Drawn) {
-		#[cfg(any(windows, target_os = "linux"))]
+		#[cfg(any(windows, linux_desktop))]
 		if self.shows_ahead(gpu, surface) {
 			crate::sense::discard(&mut drawn.senses);
 			if let Some(Work { mut rendered, commands }) = drawn.work.take() {
@@ -4104,7 +4118,7 @@ impl Renderer {
 			}
 			return;
 		}
-		#[cfg(not(any(windows, target_os = "linux")))]
+		#[cfg(not(any(windows, linux_desktop)))]
 		let _ = surface;
 		self.submit_and_end(gpu, drawn);
 	}
@@ -4120,15 +4134,15 @@ impl Renderer {
 	/// to a later turn as it does while [`Surface::buffer_free`] is false.
 	/// Always false where nothing is handed over that way.
 	#[cfg_attr(
-		not(any(windows, target_os = "linux")),
+		not(any(windows, linux_desktop)),
 		expect(clippy::missing_const_for_fn, reason = "Linux and Windows ask the courier")
 	)]
 	pub fn submitting(&self) -> bool {
-		#[cfg(any(windows, target_os = "linux"))]
+		#[cfg(any(windows, linux_desktop))]
 		{
 			self.held.is_some() && self.fragments.in_flight()
 		}
-		#[cfg(not(any(windows, target_os = "linux")))]
+		#[cfg(not(any(windows, linux_desktop)))]
 		false
 	}
 
@@ -4173,7 +4187,7 @@ impl Renderer {
 	/// submits and swaps on its own worker thread).
 	#[cfg(native)]
 	#[cfg_attr(
-		not(any(target_os = "macos", target_os = "ios", target_os = "linux")),
+		not(any(target_os = "macos", target_os = "ios", linux_desktop)),
 		expect(
 			clippy::missing_const_for_fn,
 			reason = "macOS/iOS read layer state and Linux reads gpu.api()"
@@ -4183,7 +4197,7 @@ impl Renderer {
 		SHOW_AHEAD
 			&& self.fragments.past_setup()
 			&& !surface.presents_with_transaction()
-			&& (!cfg!(target_os = "linux") || gpu.api() == gpu::Api::Vulkan)
+			&& (!cfg!(linux_desktop) || gpu.api() == gpu::Api::Vulkan)
 	}
 
 	/// How a window frame's serial passes encode for `surface`.
@@ -4215,7 +4229,7 @@ impl Renderer {
 		if !self.ending {
 			self.fragments.land();
 			// Handed over only once the frame shown before ended.
-			#[cfg(any(windows, target_os = "linux"))]
+			#[cfg(any(windows, linux_desktop))]
 			self.end_held();
 			return;
 		}
@@ -4935,8 +4949,8 @@ impl Renderer {
 		i: usize,
 		rendered: Rendered,
 	) {
-		#[cfg(any(windows, target_os = "linux"))]
-		if !cfg!(target_os = "linux") || gpu.api() == gpu::Api::Vulkan {
+		#[cfg(any(windows, linux_desktop))]
+		if !cfg!(linux_desktop) || gpu.api() == gpu::Api::Vulkan {
 			self.fragments.submit_ahead(&gpu.device, rendered, commands);
 			self.count_side_render(i);
 			if self.fragments.handed_off() {
@@ -4974,7 +4988,7 @@ impl Renderer {
 
 	/// Ends the frame of the passes handed to the courier with no present
 	/// ([`Held`]), once they landed.
-	#[cfg(any(windows, target_os = "linux"))]
+	#[cfg(any(windows, linux_desktop))]
 	fn end_held(&mut self) {
 		match self.held.take() {
 			None => {},
