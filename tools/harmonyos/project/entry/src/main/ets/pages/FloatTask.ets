@@ -1,8 +1,9 @@
-import { taskLabel } from '../surfaces/TaskFloat';
+import { TaskFloatPage, taskLabel } from '../surfaces/TaskFloat';
 
-@Entry({ useSharedStorage: true })
+@Entry({ storage: TaskFloatPage.current?.storage })
 @Component
 struct FloatTask {
+  private readonly page?: TaskFloatPage = TaskFloatPage.current;
   @LocalStorageProp('status') status: string = 'unknown';
   @LocalStorageProp('updated') updated: string = '';
 
@@ -17,8 +18,7 @@ struct FloatTask {
     }.justifyContent(FlexAlign.Center).width('100%').height('100%').padding(12)
     .backgroundColor($r('app.color.task_surface'))
     .onClick(() => {
-      const activate = this.getUIContext().getSharedLocalStorage()?.get<() => void>('activate');
-      activate?.();
+      this.page?.requestRestore();
     })
   }
 }

@@ -37,6 +37,7 @@ struct Gateway {
 	devices:    BTreeMap<String, Registered>,
 	/// The grants' devices by grant id.
 	grants:     BTreeMap<String, String>,
+	expired:    Option<String>,
 	/// The running live activities' update tokens by grant id.
 	tokens:     BTreeMap<String, String>,
 	/// The answers queued for the hosts: the grant and the sealed text.
@@ -86,6 +87,16 @@ impl Gateway {
 				let n = self.next();
 				self.grants.insert(format!("g{n}"), device.to_owned());
 				(201, json!({ "grant": format!("g{n}"), "secret": format!("gs{n}") }))
+			},
+			(Method::Put, ["grants", grant]) => {
+				assert_eq!(body, &json!({}));
+				if self.grants.get(*grant).map(String::as_str) != Some(device) {
+					(404, Value::Null)
+				} else if self.expired.as_deref() == Some(*grant) {
+					(410, Value::Null)
+				} else {
+					(204, Value::Null)
+				}
 			},
 			(Method::Delete, ["grants", grant]) => match self.grants.remove(*grant) {
 				Some(_) => {
@@ -309,10 +320,18 @@ fn since(gateway: &Gateway, from: usize) -> Vec<(Method, &str)> {
 		.collect()
 }
 
+fn pinned(store: Memory) -> Machine<Memory> {
+	Machine { pinned: Some(ORIGIN.into()), private: false, ..Machine::new(store) }
+}
+
+fn private_machine(store: Memory) -> Machine<Memory> {
+	Machine { private: true, ..pinned(store) }
+}
+
 #[test]
 fn harmony_registers_and_rotates_only_at_the_authorized_gateway() {
 	let mut gateway = Gateway::default();
-	let mut machine = Machine::new(Memory::default());
+	let mut machine = pinned(Memory::default());
 	let devbox = Host::default();
 	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
 	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
@@ -334,14 +353,212 @@ fn harmony_registers_and_rotates_only_at_the_authorized_gateway() {
 	let sent = gateway.heard.len();
 	wanted.gateway = Err("withdrawn".into());
 	let step = machine.run(&wanted, &mut gateway);
-	assert_eq!(gateway.heard.len(), sent);
+	assert_eq!(since(&gateway, sent), [(Method::Delete, "/v1/devices/d1")]);
+	assert!(gateway.devices.is_empty());
+	assert!(gateway.grants.is_empty());
 	assert_eq!(devbox.revoked(), ["g2"]);
 	assert_eq!(step.pushing, Some(Vec::new()));
 	assert_eq!(step.keys, Some(Vec::new()));
 	wanted.gateway = Ok(ORIGIN.into());
 	wanted.needs = false;
 	machine.run(&wanted, &mut gateway);
+	assert_eq!(gateway.heard.len(), sent + 1);
+}
+
+#[test]
+fn harmony_withdrawal_retries_after_restart_without_waiting_for_the_host() {
+	let (mut gateway, store, devbox) = (Gateway::default(), Memory::default(), Host::default());
+	let mut machine = pinned(store.clone());
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	machine.run(&wanted, &mut gateway);
+
+	wanted.hosts[0].link = None;
+	wanted.gateway = Err("withdrawn".into());
+	wanted.token = None;
+	gateway.down = true;
+	assert_eq!(machine.run(&wanted, &mut gateway), Step {
+		keys:    Some(Vec::new()),
+		pushing: Some(Vec::new()),
+		retry:   Some(Duration::from_secs(1)),
+	});
+	assert!(gateway.grants.contains_key("g2"));
+	gateway.down = false;
+	assert_eq!(pinned(store.clone()).run(&wanted, &mut gateway).retry, None);
 	assert!(gateway.grants.is_empty());
+	assert!(gateway.devices.is_empty());
+	assert!(devbox.revoked().is_empty());
+
+	wanted.hosts[0] = at("me@devbox", Some((2, &devbox)));
+	pinned(store.clone()).run(&wanted, &mut gateway);
+	pinned(store).run(&wanted, &mut gateway);
+	assert_eq!(devbox.revoked(), ["g2"]);
+	assert_eq!(since(&gateway, 2), [(Method::Delete, "/v1/devices/d1")]);
+}
+
+#[test]
+fn private_relaunch_preserves_the_route_of_a_notification_sent_while_closed() {
+	let (mut gateway, store, devbox) = (Gateway::default(), Memory::default(), Host::default());
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	private_machine(store.clone()).run(&wanted, &mut gateway);
+	let original = devbox.grants().pop().unwrap();
+	let notification = id(&original.grant, 42);
+
+	let mut machine = private_machine(store);
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(step.retry, None);
+	assert_eq!(step.pushing.unwrap()[0].conn, 1);
+	let held = step
+		.keys
+		.unwrap()
+		.into_iter()
+		.map(|h| (h.key.grant, h.address))
+		.collect::<Vec<_>>();
+	assert_eq!(pane_of(&notification, &held), Some(("me@devbox", 42)));
+	assert_eq!(original.gateway, "http://127.0.0.1:18741");
+	assert_eq!(devbox.grants(), [original.clone(), original]);
+	assert!(devbox.revoked().is_empty());
+	assert_eq!(machine.run(&wanted, &mut gateway), Step::default());
+	assert_eq!(since(&gateway, 2), [(Method::Put, "/v1/devices/d1/grants/g2")]);
+}
+
+#[test]
+fn private_renewal_retries_auth_failure_without_revoking_or_handing_over() {
+	let (mut gateway, devbox) = (Gateway::default(), Host::default());
+	let mut machine = private_machine(Memory::default());
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	machine.run(&wanted, &mut gateway);
+	wanted.hosts[0] = at("me@devbox", Some((2, &devbox)));
+	let secret = std::mem::take(&mut gateway.devices.get_mut("d1").unwrap().secret);
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(step, Step { retry: Some(Duration::from_secs(1)), ..Step::default() });
+	assert_eq!(devbox.grants().len(), 1);
+	assert!(devbox.revoked().is_empty());
+	gateway.devices.get_mut("d1").unwrap().secret = secret;
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(step.retry, None);
+	assert_eq!(step.pushing.unwrap()[0].conn, 2);
+	assert_eq!(devbox.grants()[1], devbox.grants()[0]);
+	assert_eq!(since(&gateway, 2), [(Method::Put, "/v1/devices/d1/grants/g2"); 2]);
+}
+
+#[test]
+fn private_reconnect_replaces_a_missing_grant_on_the_same_device() {
+	let (mut gateway, devbox) = (Gateway::default(), Host::default());
+	let mut machine = private_machine(Memory::default());
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	machine.run(&wanted, &mut gateway);
+	gateway.grants.remove("g2");
+	wanted.hosts[0] = at("me@devbox", Some((2, &devbox)));
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(step.retry, None);
+	assert_eq!(devbox.revoked(), ["g2"]);
+	assert_eq!(devbox.grants()[1].grant, "g3");
+	assert_eq!(step.keys.unwrap()[0].key.grant, "g3");
+	assert_eq!(gateway.grants["g3"], "d1");
+	assert_eq!(since(&gateway, 2), [
+		(Method::Put, "/v1/devices/d1/grants/g2"),
+		(Method::Delete, "/v1/devices/d1/grants/g2"),
+		(Method::Post, "/v1/devices/d1/grants"),
+	]);
+}
+
+#[test]
+fn harmony_reconnect_replaces_an_expired_grant_once_and_leaves_other_hosts_alone() {
+	let (mut gateway, devbox, mini) = (Gateway::default(), Host::default(), Host::default());
+	let mut machine = private_machine(Memory::default());
+	let mut wanted =
+		want(None, vec![at("me@devbox", Some((1, &devbox))), at("me@mini", Some((2, &mini)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	machine.run(&wanted, &mut gateway);
+	gateway.expired = Some("g2".into());
+	wanted.hosts[0] = at("me@devbox", Some((3, &devbox)));
+
+	gateway.down = true;
+	assert!(machine.run(&wanted, &mut gateway).retry.is_some());
+	assert_eq!(devbox.grants().len(), 1);
+	gateway.down = false;
+	devbox.silent.set(true);
+	assert!(machine.run(&wanted, &mut gateway).retry.is_some());
+	assert_eq!(devbox.revoked(), ["g2"]);
+	devbox.silent.set(false);
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(step.retry, None);
+	assert!(
+		step
+			.pushing
+			.unwrap()
+			.iter()
+			.any(|p| p.address == "me@devbox" && p.conn == 3)
+	);
+	let renewed = devbox.grants().pop().unwrap();
+	assert_eq!(renewed.grant, "g4");
+	assert_ne!(renewed.key, devbox.grants()[0].key);
+	assert_eq!(gateway.grants[&renewed.grant], "d1");
+	assert!(!gateway.grants.contains_key("g2"));
+	assert_eq!(mini.grants().len(), 1);
+	assert!(mini.revoked().is_empty());
+	assert_eq!(gateway.grants["g3"], "d1");
+	assert_eq!(machine.run(&wanted, &mut gateway), Step::default());
+	assert_eq!(since(&gateway, 3), [
+		(Method::Put, "/v1/devices/d1/grants/g2"),
+		(Method::Delete, "/v1/devices/d1/grants/g2"),
+		(Method::Post, "/v1/devices/d1/grants"),
+	]);
+}
+
+#[test]
+fn harmony_relaunch_recovers_a_lost_device_with_an_unchanged_token_and_connection_number() {
+	let (mut gateway, store, devbox) = (Gateway::default(), Memory::default(), Host::default());
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	private_machine(store.clone()).run(&wanted, &mut gateway);
+	gateway.purge();
+
+	let step = private_machine(store).run(&wanted, &mut gateway);
+	assert_eq!(step.retry, None);
+	assert_eq!(since(&gateway, 2)[0], (Method::Put, "/v1/devices/d1/grants/g2"));
+	assert_eq!(devbox.revoked(), ["g2"]);
+	assert_eq!(gateway.devices["d3"].token, "one");
+	let current = devbox.grants().pop().unwrap();
+	assert_eq!(gateway.grants[&current.grant], "d3");
+	assert_eq!(step.keys.unwrap()[0].key.grant, current.grant);
+	assert_eq!(step.pushing.unwrap()[0].conn, 1);
+}
+
+#[test]
+fn public_gateway_reconnect_replaces_only_huawei_grants_and_never_leaves_two_active() {
+	for service in [PushService::Huawei, PushService::Fcm, PushService::Apns { sandbox: false }] {
+		let (mut gateway, devbox) = (Gateway::default(), Host::default());
+		let mut machine = pinned(Memory::default());
+		let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+		wanted.token = Some(PushToken { service, token: "one".into() });
+		machine.run(&wanted, &mut gateway);
+		wanted.hosts[0].link = None;
+		machine.run(&wanted, &mut gateway);
+		assert!(gateway.grants.contains_key("g2"));
+		wanted.hosts[0] = at("me@devbox", Some((2, &devbox)));
+		let step = machine.run(&wanted, &mut gateway);
+		assert_eq!(step.pushing.unwrap()[0].conn, 2);
+		let current = devbox.grants().pop().unwrap();
+		assert_eq!(gateway.grants.len(), 1);
+		assert_eq!(gateway.grants[&current.grant], "d1");
+		if matches!(service, PushService::Huawei) {
+			assert_ne!(current.grant, "g2");
+			assert_eq!(devbox.revoked(), ["g2"]);
+			assert_eq!(since(&gateway, 2), [
+				(Method::Delete, "/v1/devices/d1/grants/g2"),
+				(Method::Post, "/v1/devices/d1/grants"),
+			]);
+		} else {
+			assert_eq!(current.grant, "g2");
+			assert!(devbox.revoked().is_empty());
+			assert_eq!(gateway.heard.len(), 2);
+		}
+	}
 }
 
 #[test]
@@ -388,6 +605,8 @@ fn harmony_reauthorization_keeps_the_host_revoke_when_the_gateway_changes() {
 	machine.run(&wanted, &mut gateway);
 	wanted.hosts[0].link = None;
 	wanted.gateway = Err("withdrawn".into());
+	let mut machine =
+		Machine { pinned: Some("https://other.test".into()), ..Machine::new(store.clone()) };
 	machine.run(&wanted, &mut gateway);
 	wanted.gateway = Ok("https://other.test".into());
 	machine.run(&wanted, &mut gateway);

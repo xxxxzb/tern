@@ -58,8 +58,11 @@ async function perform(context: common.UIAbilityContext, op: string, args: strin
   try {
     if (op === 'notifyPermission') {
       if (!await notificationManager.isNotificationEnabled()) {
-        await notificationManager.requestEnableNotification(context);
-        refreshPush();
+        try {
+          await notificationManager.requestEnableNotification(context);
+        } finally {
+          refreshPush();
+        }
       }
       return;
     }

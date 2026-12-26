@@ -8,19 +8,42 @@ use crate::{
 const LIVE_EVENT: Option<&str> = option_env!("STENCIL_OHOS_LIVE_EVENT");
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn stencil_ohos_push_token(token: *const c_char) {
-	let result = if token.is_null() {
-		Err(HostError::Unsupported.to_string())
+unsafe extern "C" fn stencil_ohos_push_token(token: *const c_char, status: i32) {
+	let token = if token.is_null() {
+		None
 	} else {
 		// SAFETY: the NAPI callback lends a terminated UTF-8 token for this call.
-		unsafe { CStr::from_ptr(token) }
-			.to_str()
-			.ok()
+		unsafe { CStr::from_ptr(token) }.to_str().ok()
+	};
+	let result = push_result(token, status).map_err(|error| error.to_string());
+	super::send_event(Event::PushToken(result));
+}
+
+fn push_result(token: Option<&str>, status: i32) -> Result<PushToken, HostError> {
+	match status {
+		0 => token
 			.filter(|t| !t.is_empty() && !t.contains(char::is_whitespace))
 			.map(|token| PushToken { service: PushService::Huawei, token: token.to_owned() })
-			.ok_or_else(|| HostError::Unsupported.to_string())
-	};
-	super::send_event(Event::PushToken(result));
+			.ok_or_else(|| {
+				HostError::Failed(
+					stencil_i18n::tr!("notification.android_push_missing_token").into_owned(),
+				)
+			}),
+		-1 => Err(HostError::Unsupported),
+		-2 => Err(HostError::Failed(stencil_i18n::tr!("notification.android_blocked").into_owned())),
+		_ => {
+			let message = match status {
+				1_000_900_010 => stencil_i18n::tr!("notification.ohos_push_identity"),
+				1_000_900_012 => stencil_i18n::tr!("notification.ohos_push_disabled"),
+				_ => stencil_i18n::tr!("notification.ohos_push_failed"),
+			};
+			Err(HostError::Failed(if status > 0 {
+				format!("{message} ({status})")
+			} else {
+				message.into_owned()
+			}))
+		},
+	}
 }
 
 fn label(id: &str) -> String {
@@ -119,5 +142,36 @@ impl super::Host {
 		]) {
 			tracing::warn!(%error, "cannot end live view");
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn registration_failure_reports_the_sdk_code_without_the_token() {
+		let Err(HostError::Failed(message)) = push_result(Some("private"), 1_000_900_010) else {
+			panic!("expected Push Kit registration failure");
+		};
+		assert!(message.contains("1000900010"));
+		assert!(!message.contains("private"));
+	}
+
+	#[test]
+	fn registration_distinguishes_disabled_denied_and_missing() {
+		assert!(matches!(push_result(None, -1), Err(HostError::Unsupported)));
+		let Err(HostError::Failed(denied)) = push_result(None, -2) else {
+			panic!("expected notification denial");
+		};
+		for token in [None, Some(""), Some("invalid token")] {
+			assert!(
+				matches!(push_result(token, 0), Err(HostError::Failed(reason)) if reason != denied)
+			);
+		}
+		assert!(matches!(
+			push_result(Some("valid"), 0),
+			Ok(PushToken { service: PushService::Huawei, .. })
+		));
 	}
 }

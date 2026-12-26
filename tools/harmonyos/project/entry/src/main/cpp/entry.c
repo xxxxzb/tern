@@ -168,11 +168,16 @@ static napi_value push_enabled(napi_env env, napi_callback_info info) {
 
 static napi_value push_token(napi_env env, napi_callback_info info) {
     char token[PATH_MAX];
-    size_t count = 1;
-    napi_value arg;
-    bool valid = napi_get_cb_info(env, info, &count, &arg, NULL, NULL) == napi_ok &&
-        count == 1 && path(env, arg, token);
-    stencil_ohos_push_token(valid ? token : NULL);
+    size_t count = 2;
+    napi_value args[2];
+    int32_t status;
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 2 ||
+        napi_get_value_int32(env, args[1], &status) != napi_ok) {
+        napi_throw_type_error(env, NULL, "Expected a push registration status");
+        return NULL;
+    }
+    bool valid = status == 0 && path(env, args[0], token);
+    stencil_ohos_push_token(valid ? token : NULL, status);
     return NULL;
 }
 

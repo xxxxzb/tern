@@ -227,6 +227,8 @@ pub fn status(app: &Tern) -> Status {
 		return Status::Unavailable(error);
 	}
 	match &app.push.token {
+		#[cfg(target_env = "ohos")]
+		Some(Ok(_)) if pushing(app).is_empty() => Status::Waiting,
 		Some(Ok(_)) => Status::On,
 		Some(Err(reason)) => Status::Unavailable(reason.clone()),
 		None => Status::Waiting,
@@ -624,6 +626,14 @@ fn want(app: &mut Tern) {
 			let label = saved.name.unwrap_or_else(|| saved.spec.name());
 			wants.push(HostWant { address, label, link: None, nudge: 0 });
 		}
+	}
+	#[cfg(target_env = "ohos")]
+	if let Some(key) = gateway::LOCAL_HOST_KEY {
+		let known = remote::known_hosts_path().map(stencil_net::pins::KnownHosts::at);
+		wants.retain(|h| {
+			let Ok(spec) = h.address.parse::<remote::HostSpec>() else { return false };
+			known.as_ref().and_then(|k| k.pinned(&spec.authority())).as_deref() == Some(key)
+		});
 	}
 	let settings = &app.session.settings;
 	let wanted = Want {
@@ -1489,40 +1499,134 @@ mod tests {
 		(state, said)
 	}
 
-	#[test]
-	fn local_live_view_tracks_connected_work_without_a_push_grant_or_private_text() {
+	fn live_chat() -> (Tern, HostId, u64, Sent) {
 		let mut app = phone();
+		app.session.settings.agents.live_activity = true;
 		let host = app.session.stage_host("me@devbox").unwrap();
 		app.session.set_host_state(host, HostState::Connected);
 		app.session.new_space_on(host, None);
-		let pane = app
-			.session
-			.panes
-			.iter()
-			.find(|p| host_of(p.id) == host)
-			.unwrap()
-			.id;
-		report(&mut app.session, pane, "state=working:app=omp");
-		app.push.active = Some(false);
-		live::local(&mut app);
-		let target = app.session.notice_id(pane).unwrap();
-		let current = |app: &Tern| {
-			let shown = app.system.shown_live_activities();
-			assert_eq!(shown.len(), 1);
-			serde_json::from_str::<serde_json::Value>(&shown[0].state).unwrap()
-		};
-		assert_eq!(current(&app), serde_json::json!({"target":target,"state":"working"}));
-		report(&mut app.session, pane, "state=blocked:kind=permission:app=omp:msg=QWxsb3cgZWRpdD8=");
-		live::local(&mut app);
-		assert_eq!(current(&app), serde_json::json!({"target":target,"state":"waiting"}));
+		let pane = app.session.focus_id().unwrap();
+		let sent = Sent::default();
+		let term = crate::view::surface::omp_chat(
+			serde_json::json!({"sendable": true, "text": "private prompt"}),
+			Keeps(sent.clone()),
+		);
+		app.session.pane_mut(pane).unwrap().term = Some(term);
 		app.push.active = Some(true);
 		live::local(&mut app);
+		app.render();
+		stencil_window::Doc::tick(&mut app, 0.0);
+		stencil_window::update(&mut app, 0.0);
+		app.ui.dispatch_pending();
+		app.drain_deferred();
+		(app, host, pane, sent)
+	}
+
+	fn send_live_prompt(app: &mut Tern, sent: &Sent) {
+		let send = app.ui.query_all("[data-role='omp.composer.send']").unwrap()[0];
+		sent.lock().clear();
+		assert!(app.ui.click(send));
+		app.stage.reclaim_terms(&mut app.session);
+		app.ui.dispatch_pending();
+		app.drain_deferred();
+		app.render();
+		stencil_window::Doc::tick(app, 16.0);
+		stencil_window::update(app, 16.0);
+		app.stage.reclaim_terms(&mut app.session);
+		let bytes = sent.lock();
+		assert!(
+			std::str::from_utf8(&bytes)
+				.unwrap()
+				.split("\x1b_tsp;e;")
+				.skip(1)
+				.any(|frame| {
+					let event: serde_json::Value =
+						serde_json::from_str(frame.split_once("\x1b\\").unwrap().0).unwrap();
+					event["ev"] == "action" && event["id"] == "k.bar/send"
+				}),
+			"the chat received Send"
+		);
+		live::local(app);
+		assert!(app.system.shown_live_activities().is_empty());
+	}
+
+	fn live_report(app: &mut Tern, pane: u64, status: &str) {
+		let term = app.session.pane_mut(pane).unwrap().term.as_mut().unwrap();
+		term
+			.screen_mut()
+			.feed(format!("\x1b]7501;state={status}:app=omp\x07").as_bytes());
+		live::local(app);
+	}
+
+	#[test]
+	fn local_live_view_tracks_connected_work_without_a_push_grant_or_private_text() {
+		let (mut app, _, pane, sent) = live_chat();
+		send_live_prompt(&mut app, &sent);
+		let target = app.session.notice_id(pane).unwrap();
+		let current = |app: &Tern| {
+			assert!(app.push.keys.is_empty() && app.push.held.as_ref().is_none_or(Vec::is_empty));
+			let shown = app.system.shown_live_activities();
+			assert_eq!(shown.len(), 1);
+			assert!(!shown[0].alert);
+			serde_json::from_str::<serde_json::Value>(&shown[0].state).unwrap()
+		};
+		live_report(&mut app, pane, "working");
+		assert_eq!(
+			current(&app),
+			serde_json::json!({"target":target,"state":"working","create":true})
+		);
+		app.push.active = Some(false);
+		live_report(&mut app, pane, "blocked:kind=permission:msg=QWxsb3cgZWRpdD8=");
+		assert_eq!(
+			current(&app),
+			serde_json::json!({"target":target,"state":"waiting","create":false})
+		);
+		live_report(&mut app, pane, "working");
+		assert_eq!(
+			current(&app),
+			serde_json::json!({"target":target,"state":"working","create":false})
+		);
+		live_report(&mut app, pane, "done");
+		assert!(app.system.shown_live_activities().is_empty());
+	}
+
+	#[test]
+	fn local_live_view_never_starts_from_unsolicited_or_background_work() {
+		let (mut app, _, pane, _) = live_chat();
+		live_report(&mut app, pane, "working");
 		assert!(app.system.shown_live_activities().is_empty());
 		app.push.active = Some(false);
-		live::local(&mut app);
-		app.session.set_host_state(host, HostState::Stalled);
-		live::local(&mut app);
+		live_report(&mut app, pane, "blocked:kind=permission");
 		assert!(app.system.shown_live_activities().is_empty());
+
+		let (mut app, _, pane, sent) = live_chat();
+		send_live_prompt(&mut app, &sent);
+		app.push.active = Some(false);
+		live_report(&mut app, pane, "working");
+		assert!(app.system.shown_live_activities().is_empty());
+	}
+
+	#[test]
+	fn local_live_view_ends_on_return_or_disconnect_and_stays_closed() {
+		for disconnect in [false, true] {
+			let (mut app, host, pane, sent) = live_chat();
+			send_live_prompt(&mut app, &sent);
+			live_report(&mut app, pane, "working");
+			app.push.active = Some(false);
+			live::local(&mut app);
+			assert_eq!(app.system.shown_live_activities().len(), 1);
+			if disconnect {
+				app.session.set_host_state(host, HostState::Stalled);
+			} else {
+				app.push.active = Some(true);
+			}
+			live::local(&mut app);
+			assert!(app.system.shown_live_activities().is_empty());
+			app.push.active = Some(false);
+			app.session.set_host_state(host, HostState::Connected);
+			live::local(&mut app);
+			assert!(app.system.shown_live_activities().is_empty());
+		}
 	}
 
 	#[test]

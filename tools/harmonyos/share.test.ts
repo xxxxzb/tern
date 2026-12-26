@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, expect, mock, test } from 'bun:test';
+import { EventEmitter } from 'node:events';
 import { EditRequest } from './project/entry/src/main/ets/editRequest';
 import { externalFile } from './project/entry/src/main/ets/share';
 
@@ -43,7 +44,7 @@ mock.module('share-libentry.so', () => ({ default: {
 mock.module('share-@kit.AbilityKit', () => ({
   wantAgent: {}, ConfigurationConstant: {},
   AbilityConstant: { LaunchReason: { APP_RECOVERY: 3, CONTINUATION: 4 } },
-  UIAbility: class { context = { abilityInfo: { bundleName: bundle } }; }
+  UIAbility: class { context = { abilityInfo: { bundleName: bundle }, eventHub: new EventEmitter() }; }
 }));
 mock.module('share-@kit.LocalizationKit', () => ({
   i18n: { System: { getSystemLanguage: () => 'en', is24HourClock: () => true } }
@@ -60,7 +61,7 @@ mock.module('mock-picker', () => ({ pick() {} }));
 mock.module('mock-haptics', () => ({ haptic() {} }));
 mock.module('mock-keyboard', () => ({ KeyboardWindow: class {} }));
 mock.module('mock-cards', () => ({ publishCards() {} }));
-mock.module('mock-TaskFloat', () => ({ TaskFloat: class { foreground() {} close() {} } }));
+mock.module('mock-TaskFloat', () => ({ RESTORE_TASK: 'restoreTask', TaskFloat: class { foreground() {} close() {} } }));
 mock.module('mock-push', () => ({
   pushClick() {}, refreshPush() {}, registerPush() {}, setGrants() {}, startPush() {}, stopPush() {}
 }));

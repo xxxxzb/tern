@@ -158,8 +158,10 @@ pub(super) fn can_float(session: &Session) -> bool {
 
 #[cfg(target_env = "ohos")]
 pub(super) fn show(app: &mut Tern) {
+	app.stage.reclaim_terms(&mut app.session);
 	sync(app);
-	if let Err(error) = stencil_platform::ohos::show_float_view() {
+	let ball = app.session.settings.agents.floating_ball;
+	if let Err(error) = stencil_platform::ohos::show_float_view(ball) {
 		tracing::warn!(%error, "Float view unavailable");
 	}
 }

@@ -579,6 +579,32 @@ fn notifications(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMod
 			|s, v| s.agents.sound_in_front = v,
 		);
 	}
+	#[cfg(target_env = "ohos")]
+	if option_env!("TERN_OHOS_FLOAT_BALL") == Some("1") {
+		switch(
+			doc,
+			prefs,
+			model,
+			sec,
+			&stencil_i18n::tr!("prefs.agents.floating_ball"),
+			&stencil_i18n::tr!("prefs.agents.floating_ball_detail"),
+			|s| s.agents.floating_ball,
+			|s, v| s.agents.floating_ball = v,
+		);
+	}
+	#[cfg(target_env = "ohos")]
+	if let Some(origin) = crate::push::gateway::configured_gateway() {
+		switch(
+			doc,
+			prefs,
+			model,
+			sec,
+			"Push Kit",
+			&stencil_i18n::tr!("prefs.agents.huawei_push_detail", origin = origin.as_str()),
+			|s| s.push_gateway == crate::push::gateway::configured_gateway(),
+			|s, v| s.push_gateway = v.then(crate::push::gateway::configured_gateway).flatten(),
+		);
+	}
 	#[cfg(native)]
 	if model.push_live_offered {
 		switch(

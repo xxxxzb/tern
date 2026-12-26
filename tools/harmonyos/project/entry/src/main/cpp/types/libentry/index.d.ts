@@ -10,7 +10,7 @@ export function answer(id: string, index: number): void;
 export function picked(id: string, names: string[], fds: number[]): void;
 export function receive(fd: number): boolean;
 export function pushEnabled(bundle: string): boolean;
-export function pushToken(token?: string): void;
+export function pushToken(token: string | undefined, status: number): void;
 export function clicked(id: string): void;
 export function networkChanged(available: boolean): void;
 export function edit(id: string, index: number): void;

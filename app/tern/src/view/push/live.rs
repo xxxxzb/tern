@@ -94,6 +94,8 @@ pub(super) struct Live {
 	seq:   u64,
 	/// How many times each grant's surface was shown waiting on the user.
 	asks:  Vec<(String, u64)>,
+	#[cfg(any(target_env = "ohos", test))]
+	local: Option<LocalTask>,
 }
 
 impl Live {
@@ -324,56 +326,174 @@ pub(super) fn waiting(s: &Session, host: HostId) -> Option<u64> {
 }
 
 #[cfg(any(target_env = "ohos", test))]
+#[derive(Debug, PartialEq, Eq)]
+struct LocalTurn {
+	pane:       u64,
+	connection: u64,
+	screen:     u64,
+	chat:       stencil_term::SurfaceId,
+	turns:      u32,
+}
+
+#[cfg(any(target_env = "ohos", test))]
+impl LocalTurn {
+	fn of(session: &Session, pane: &Pane) -> Option<Self> {
+		let link = &session.remote_host_of(pane.id)?.link;
+		let term = pane.term.as_ref()?;
+		if link.state != crate::session::hosts::HostState::Connected
+			|| term.input_held()
+			|| pane.hibernated
+			|| pane.agent.carly_turn
+		{
+			return None;
+		}
+		let chat = term.screen().surfaces().live().filter(|s| s.chat())?;
+		Some(Self {
+			pane:       pane.id,
+			connection: link.incarnation,
+			screen:     term.screen_id(),
+			chat:       chat.key(),
+			turns:      pane.signals.turns,
+		})
+	}
+}
+
+#[cfg(any(target_env = "ohos", test))]
+#[derive(Debug)]
+struct LocalTask {
+	turn:   LocalTurn,
+	target: String,
+	until:  f64,
+	state:  AttentionState,
+}
+
+#[cfg(any(target_env = "ohos", test))]
+impl LocalTask {
+	fn submitted(session: &Session, pane: &Pane, keyboard: bool, until: f64) -> Option<Self> {
+		let turn = LocalTurn::of(session, pane)?;
+		let state = AttentionState::of(pane.state());
+		if matches!(state, AttentionState::Working | AttentionState::Waiting)
+			|| pane.agent.pending
+			|| pane.agent.prompt.is_some()
+			|| pane.unsendable()
+		{
+			return None;
+		}
+		let chat = pane.term.as_ref()?.screen().surfaces().get(turn.chat)?;
+		if chat.doc().has_blocking_overlay() {
+			return None;
+		}
+		if keyboard {
+			let draft = chat.composer_draft()?;
+			if !draft.focused || (draft.text.trim().is_empty() && !draft.has_attachments) {
+				return None;
+			}
+		}
+		Some(Self { turn, target: session.notice_id(pane.id)?, until, state })
+	}
+
+	fn showing(&self) -> bool {
+		matches!(self.state, AttentionState::Working | AttentionState::Waiting)
+	}
+
+	fn step(&self, front: bool, now: f64, turn: Option<&LocalTurn>, state: AttentionState) -> Step {
+		if turn != Some(&self.turn) || (!self.showing() && (!front || now >= self.until)) {
+			Step::End
+		} else if state == self.state {
+			Step::Leave
+		} else if matches!(state, AttentionState::Working | AttentionState::Waiting) {
+			Step::Show
+		} else {
+			Step::End
+		}
+	}
+}
+
+#[cfg(any(target_env = "ohos", test))]
+fn watch_submissions(app: &mut Tern) {
+	use stencil_ui::{EventKind, Key, Modifiers};
+
+	let body = app.ui.body();
+	for kind in [EventKind::Click, EventKind::KeyDown] {
+		app.ui.on_capture(body, kind, |doc, ev| {
+			let keyboard = ev.kind == EventKind::KeyDown;
+			if keyboard {
+				if ev.key != Some(Key::Enter)
+					|| ev.mods != Modifiers::default()
+					|| !doc.has_class(ev.target, "tv-input")
+					|| doc.node(ev.target).input().preedit().is_some()
+				{
+					return;
+				}
+			} else if doc
+				.closest(ev.target, "[data-role='omp.composer.send']")
+				.is_none_or(|button| doc.attr(button, "disabled").is_some())
+			{
+				return;
+			}
+			let Some(root) = doc.closest(ev.target, ".tn-pane") else {
+				return;
+			};
+			// An unconfirmed send must not authorize a later turn in the same
+			// chat.
+			let until = doc.now + 10_000.0;
+			crate::view::defer_tracked(doc, move |app| {
+				let Some(pane) = app.session.focused() else {
+					return;
+				};
+				if app.push.active != Some(true)
+					|| !app.session.window_focused
+					|| !app.session.settings.agents.live_activity
+					|| app.stage.pane_root(pane.id) != Some(root)
+					|| app.push.live.local.as_ref().is_some_and(LocalTask::showing)
+				{
+					return;
+				}
+				app.push.live.local = LocalTask::submitted(&app.session, pane, keyboard, until);
+			});
+		});
+	}
+}
+
+#[cfg(any(target_env = "ohos", test))]
 pub(super) fn local(app: &mut Tern) {
 	const ID: &str = "current";
+	let Some(front) = app.push.active else { return };
+	if app.push.live.front.is_none() {
+		watch_submissions(app);
+	}
+	let returned = app.push.live.front.replace(front) == Some(false) && front;
+	let Some(task) = app.push.live.local.as_mut() else {
+		return;
+	};
 	let session = &app.session;
-	let front = app.push.active;
-	let entered = front == Some(true) && app.push.live.front != front;
-	app.push.live.front = front;
-	let task = (front == Some(false) && session.settings.agents.live_activity)
-		.then(|| {
-			session
-				.panes
-				.iter()
-				.filter_map(|pane| {
-					let host = session.remote_host_of(pane.id)?;
-					if host.link.state != crate::session::hosts::HostState::Connected {
-						return None;
-					}
-					let state = standing(session, pane);
-					match state {
-						AttentionState::Waiting | AttentionState::Working => Some((pane.id, state)),
-						_ => None,
-					}
-				})
-				.max_by_key(|&(pane, state)| {
-					(state == AttentionState::Waiting, Some(pane) == session.focus_id())
-				})
-		})
-		.flatten();
-	let previous = app
-		.system
-		.shown_live_activities()
-		.iter()
-		.find(|a| a.id == ID);
-	if let Some((pane, state)) = task
-		&& let Some(target) = session.notice_id(pane)
-	{
-		let state = serde_json::json!({
-				"target": target,
-				"state": if state == AttentionState::Waiting { "waiting" } else { "working" }
-		})
-		.to_string();
-		if previous.is_none_or(|shown| shown.state != state) {
+	let pane = session
+		.pane(task.turn.pane)
+		.filter(|_| !returned && session.settings.agents.live_activity);
+	let turn = pane.and_then(|p| LocalTurn::of(session, p));
+	let state = AttentionState::of(pane.and_then(Pane::state));
+	match task.step(front, app.ui.now, turn.as_ref(), state) {
+		Step::Leave => {},
+		Step::End => {
+			if task.showing() {
+				app.system.end_live_activity(ID, None, LiveActivityEnd::Now);
+			}
+			app.push.live.local = None;
+		},
+		Step::Show => {
+			let payload = serde_json::json!({
+				"target": task.target,
+				"state": if state == AttentionState::Waiting { "waiting" } else { "working" },
+				"create": !task.showing(),
+			});
+			task.state = state;
 			app.system.live_activity(LiveActivity {
-				id: ID.into(),
-				state,
-				alert: false,
+				id:      ID.into(),
+				state:   payload.to_string(),
+				alert:   false,
 				stale_s: STALE_S,
 			});
-		}
-	} else if previous.is_some() || entered {
-		app.system.end_live_activity(ID, None, LiveActivityEnd::Now);
+		},
 	}
 }
 
@@ -388,7 +508,9 @@ pub(super) fn sync(app: &mut Tern) {
 	}
 	#[cfg(any(target_env = "ohos", test))]
 	if cfg!(target_env = "ohos") {
-		local(app);
+		if option_env!("STENCIL_OHOS_LIVE_EVENT") == Some("PROGRESS") {
+			local(app);
+		}
 		return;
 	}
 	let asked = app.session.settings.agents.live_activity;
@@ -510,6 +632,98 @@ pub(super) fn sync(app: &mut Tern) {
 mod tests {
 	use super::*;
 	use crate::activity::Phase;
+
+	#[test]
+	fn local_view_uses_only_the_submitted_chat_and_does_not_restart_after_returning() {
+		use crate::session::{hosts::HostState, tests::Played};
+
+		let mut app =
+			Tern::new(Session::new(crate::settings::Settings::default(), std::env::temp_dir(), true));
+		let session = &mut app.session;
+		session.set_wake(stencil_thread::Wake::Noop);
+		session.settings.agents.live_activity = true;
+		let host = session.stage_host("me@devbox").unwrap();
+		session.set_host_state(host, HostState::Connected);
+		session.new_space_on(host, None);
+		let pane = session
+			.panes
+			.iter()
+			.find(|p| host_of(p.id) == host)
+			.unwrap()
+			.id;
+		let chat = crate::view::surface::omp_chat(serde_json::json!({"sendable":true}), Played);
+		app.session.pane_mut(pane).unwrap().term = Some(chat);
+		app.push.active = Some(true);
+		local(&mut app);
+		let submit = |app: &Tern| {
+			LocalTask::submitted(
+				&app.session,
+				app.session.pane(pane).unwrap(),
+				false,
+				app.ui.now + 100.0,
+			)
+		};
+		app.push.live.local = Some(submit(&app).unwrap());
+		local(&mut app);
+		assert!(app.system.shown_live_activities().is_empty());
+		let report = |app: &mut Tern, status: &str| {
+			let term = app.session.pane_mut(pane).unwrap().term.as_mut().unwrap();
+			term
+				.screen_mut()
+				.feed(format!("\x1b]7501;state={status}:app=omp\x07").as_bytes());
+			local(app);
+		};
+		let shown = |app: &Tern| {
+			let activities = app.system.shown_live_activities();
+			assert_eq!(activities.len(), 1);
+			serde_json::from_str::<serde_json::Value>(&activities[0].state).unwrap()
+		};
+		let target = app.session.notice_id(pane).unwrap();
+		report(&mut app, "working");
+		assert_eq!(shown(&app), serde_json::json!({"target":target,"state":"working","create":true}));
+		assert!(submit(&app).is_none());
+		app.push.active = Some(false);
+		report(&mut app, "blocked:kind=permission:msg=QWxsb3cgZWRpdD8=");
+		assert_eq!(
+			shown(&app),
+			serde_json::json!({"target":target,"state":"waiting","create":false})
+		);
+		app.push.active = Some(true);
+		local(&mut app);
+		assert!(app.system.shown_live_activities().is_empty());
+		app.push.active = Some(false);
+		report(&mut app, "working");
+		assert!(app.system.shown_live_activities().is_empty());
+	}
+
+	#[test]
+	fn local_task_requires_a_fresh_foreground_submission_and_the_same_connected_turn() {
+		use AttentionState::{Failed, Finished, Idle, Waiting, Working};
+		let turn = LocalTurn {
+			pane:       7,
+			screen:     2,
+			connection: 4,
+			turns:      3,
+			chat:       stencil_term::SurfaceId::new(1).unwrap(),
+		};
+		let mut task = LocalTask { turn, target: String::new(), until: 100.0, state: Idle };
+		let same = Some(&task.turn);
+		assert_eq!(task.step(true, 1.0, same, Idle), Step::Leave);
+		assert_eq!(task.step(false, 2.0, same, Working), Step::End);
+		assert_eq!(task.step(true, 100.0, same, Working), Step::End);
+		assert_eq!(task.step(true, 3.0, same, Working), Step::Show);
+		task.state = Working;
+		assert_eq!(task.step(false, 101.0, same, Working), Step::Leave);
+		assert_eq!(task.step(false, 102.0, same, Waiting), Step::Show);
+		assert_eq!(task.step(false, 103.0, None, Working), Step::End);
+		let reconnected = LocalTurn { connection: 5, ..task.turn };
+		let next = LocalTurn { turns: 4, ..task.turn };
+		assert_eq!(task.step(false, 104.0, Some(&reconnected), Working), Step::End);
+		assert_eq!(task.step(true, 105.0, Some(&next), Working), Step::End);
+		for state in [Idle, Finished, Failed] {
+			assert_eq!(task.step(true, 106.0, same, state), Step::End);
+		}
+	}
 
 	/// What a surface shows of `working` agents at work and `waiting` ones
 	/// waiting, in `phase`.

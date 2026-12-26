@@ -2923,6 +2923,21 @@ vi = "thông báo đã bị tắt cho ứng dụng này trong Cài đặt Hệ t
 zh-Hans = "此应用的通知已在“系统设置”中关闭"
 zh-Hant = "「系統設定」已關閉此 App 的通知"
 
+[notification.ohos_push_identity]
+en = "Push Kit rejected the app identity"
+zh-Hans = "Push Kit 未能验证应用身份"
+zh-Hant = "Push Kit 無法驗證應用程式身分"
+
+[notification.ohos_push_disabled]
+en = "Push Kit is not enabled for this app"
+zh-Hans = "此应用尚未开通 Push Kit"
+zh-Hant = "此應用程式尚未啟用 Push Kit"
+
+[notification.ohos_push_failed]
+en = "Push Kit registration failed"
+zh-Hans = "Push Kit 注册失败"
+zh-Hant = "Push Kit 註冊失敗"
+
 [notification.android_push_missing_token]
 en = "the push service gave no token"
 ar = "لم تُرجع خدمة الإشعارات الفورية أي رمز"

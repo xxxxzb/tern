@@ -14,7 +14,7 @@ void stencil_ohos_bind(bool (*dispatch)(const char *, const char *const *, size_
 void stencil_ohos_open_url(const char *url);
 bool stencil_ohos_receive(int32_t fd);
 bool tern_ohos_push_enabled(const char *bundle);
-void stencil_ohos_push_token(const char *token);
+void stencil_ohos_push_token(const char *token, int32_t status);
 void stencil_ohos_clicked(const char *id);
 bool stencil_ohos_pending(uint64_t id);
 void stencil_ohos_cancel(uint64_t id);

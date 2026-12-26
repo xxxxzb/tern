@@ -142,8 +142,8 @@ pub fn update_task_status(
 ///
 /// # Errors
 /// Returns an error if the ability cannot accept requests.
-pub fn show_float_view() -> Result<(), crate::HostError> {
-	services::request("ternRoute", &["float"])
+pub fn show_float_view(ball: bool) -> Result<(), crate::HostError> {
+	services::request("ternRoute", &["float", if ball { "1" } else { "0" }])
 }
 
 /// Starts the application once, independently of the ability lifetime.

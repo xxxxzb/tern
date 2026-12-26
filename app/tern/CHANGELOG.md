@@ -25,7 +25,8 @@ versions (`src/changelog.rs`).
 - Paste into terminals and chats with the system Paste button without granting ongoing clipboard access.
 - Notifications group by session, stay quiet for finished turns and clear requests handled on your computer.
 - See task counts and open pending approvals from the home screen without exposing session names.
-- On authorized devices, follow the current pane in Float View and minimize it to a floating ball.
+- Follow the current pane in Float View. Enable the floating ball in Settings › Agents to keep the task visible when minimized.
+- With a configured Push Kit gateway, turn on notifications in Settings › Agents to hear from your Mac even when Tern is closed.
 
 ### Fixed
 

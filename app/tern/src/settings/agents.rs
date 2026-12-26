@@ -85,6 +85,8 @@ pub struct AgentSettings {
 	/// with Allow and Deny when one asks for approval. It rides on the
 	/// notifications above: with both off, no computer reaches the phone.
 	pub live_activity:          bool = true,
+	/// Minimize the next HarmonyOS Float View to a floating ball.
+	pub floating_ball:          bool,
 }
 
 /// An ACP agent the user adds.

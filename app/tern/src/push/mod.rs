@@ -8,8 +8,8 @@
 //! 1. registers its push token with the gateway (`POST /v1/devices`), and tells
 //!    it a new one when the system replaces it (`PUT`);
 //! 2. mints one grant per remote host it is connected to (`POST
-//!    /v1/devices/{device}/grants`) and a random 32-byte key beside it, once,
-//!    and keeps both;
+//!    /v1/devices/{device}/grants`) and a random 32-byte key beside it, and
+//!    keeps both (HarmonyOS renews them on reconnect);
 //! 3. hands `{gateway, grant, secret, key}` to the host over the authenticated
 //!    remote connection every time it connects ([`Link::grant`]), with which
 //!    events to push (Settings › Agents › Notifications);
@@ -206,7 +206,8 @@ pub struct HostWant<L> {
 #[derive(Clone, Debug)]
 pub struct Want<L> {
 	/// The gateway's origin ([`gateway::origin`]), or why the one set
-	/// cannot be used (no gateway is contacted then).
+	/// cannot be used. Only deregistration at the pinned HarmonyOS gateway
+	/// is allowed after withdrawal.
 	pub gateway:     Result<String, String>,
 	/// The app's id at the push service (APNs' topic).
 	pub bundle:      String,
@@ -293,6 +294,9 @@ struct Grant {
 	/// gateway has it.
 	#[serde(default)]
 	activity: Option<String>,
+	/// The connection that minted or renewed this HarmonyOS grant.
+	#[serde(skip)]
+	conn:     Option<u64>,
 }
 
 /// A 32-byte key as base64url text in the stored JSON.
@@ -481,6 +485,10 @@ pub struct Step {
 pub struct Machine<S> {
 	/// Where the state is kept.
 	store:   S,
+	/// The build's trusted origin for cleanup, independent of the stored URL.
+	pinned:  Option<String>,
+	/// The pinned Mac runs the private gateway and sends over loopback.
+	private: bool,
 	/// The state, once read from the store.
 	state:   Option<Stored>,
 	/// What each attached host was handed (not kept across launches: a new
@@ -510,6 +518,14 @@ impl<S: Store> Machine<S> {
 	pub fn new(store: S) -> Self {
 		Self {
 			store,
+			#[cfg(target_env = "ohos")]
+			pinned: gateway::configured_gateway(),
+			#[cfg(not(target_env = "ohos"))]
+			pinned: None,
+			#[cfg(target_env = "ohos")]
+			private: gateway::LOCAL_HOST_KEY.is_some(),
+			#[cfg(not(target_env = "ohos"))]
+			private: false,
 			state: None,
 			handed: Vec::new(),
 			told: None,
@@ -622,10 +638,20 @@ impl<S: Store> Machine<S> {
 			self.save()?;
 		}
 		let Ok(origin) = &want.gateway else {
-			if self.state().harmonyos() {
-				return self.end_unwanted(want);
+			if !self.state().harmonyos() {
+				return Ok(());
 			}
-			return Ok(());
+			self.end_unwanted(want)?;
+			let Some(device) = self.state.as_ref().and_then(|s| s.device.as_ref()) else {
+				return Ok(());
+			};
+			if self.pinned.as_deref() != Some(device.gateway.as_str()) {
+				return Ok(());
+			}
+			return match gateway::unregister(net, &device.gateway, &device.id, &device.secret) {
+				Ok(()) | Err(GatewayError::Gone) => self.forget_device(want),
+				Err(GatewayError::Unavailable(why)) => Err(why),
+			};
 		};
 		self.retire_replaced(want, origin)?;
 		self.end_unwanted(want)?;
@@ -824,10 +850,36 @@ impl<S: Store> Machine<S> {
 		let Some(device) = self.state().device.clone() else {
 			return Ok(());
 		};
+		let private = self.private;
 		for host in &want.hosts {
-			let attached = host.link.as_ref().is_some_and(|(_, link)| link.pushes());
-			if !attached || self.state().grants.iter().any(|g| g.host == host.address) {
+			let Some((conn, link)) = &host.link else {
 				continue;
+			};
+			if !link.pushes() {
+				continue;
+			}
+			if let Some(index) = self
+				.state()
+				.grants
+				.iter()
+				.position(|g| g.host == host.address)
+			{
+				let held = &mut self.state().grants[index];
+				if device.platform != "harmonyos" || held.conn == Some(*conn) {
+					continue;
+				}
+				if private && gateway::renew(net, origin, &device.id, &device.secret, &held.grant)? {
+					held.conn = Some(*conn);
+					continue;
+				}
+				match gateway::end(net, origin, &device.id, &device.secret, &held.grant) {
+					Ok(()) | Err(GatewayError::Gone) => {},
+					Err(error) => return Err(error),
+				}
+				let old = self.state().grants.remove(index);
+				link.revoke(&old.grant);
+				self.handed.retain(|h| h.grant != old.grant);
+				self.save().map_err(GatewayError::Unavailable)?;
 			}
 			let minted = gateway::mint(net, origin, &device.id, &device.secret)?;
 			let grant = minted.id.clone();
@@ -921,6 +973,7 @@ impl<S: Store> Machine<S> {
 			secret: minted.secret,
 			key,
 			activity: None,
+			conn: host.link.as_ref().map(|(conn, _)| *conn),
 		});
 		self.save()
 	}
@@ -979,6 +1032,11 @@ impl<S: Store> Machine<S> {
 			if self.handed.contains(&handed) {
 				continue;
 			}
+			let origin = if self.private {
+				"http://127.0.0.1:18741"
+			} else {
+				origin
+			};
 			let said = link.grant(PushGrant {
 				gateway: origin.to_owned(),
 				grant: grant.grant,

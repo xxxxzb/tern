@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { EventEmitter } from 'node:events';
 import { CardStatus, TaskStatus } from './project/entry/src/main/ets/surfaces/status';
 
 Bun.plugin({
@@ -11,7 +12,16 @@ Bun.plugin({
         .replaceAll('canIUse(', 'supported(')
         .replaceAll('$r(', 'resource(')
         .replace('new LocalStorage()', 'new TaskStorage()')
-        .concat('\nfunction supported() { return true; } function resource(id) { return { id }; } class TaskStorage { setOrCreate() {} }'),
+        .concat(`
+          function supported() { return true; }
+          function resource(id) { return { id }; }
+          class TaskStorage extends Map {
+            setOrCreate(key, value) {
+              if (typeof value === 'function') throw { code: 140115 };
+              this.set(key, value);
+              return true;
+            }
+          }`),
       loader: 'ts'
     }));
   }
@@ -20,11 +30,13 @@ Bun.plugin({
 const stored = new Map<string, unknown>();
 const permission = mock(async () => ({ authResults: [-1] }));
 const start = mock(async () => {});
+const restore = mock(async () => {});
 const bind = mock(async (_view: object, _ball: object, _params: object) => {});
 const unbind = mock(async () => {});
 const updateBall = mock(async (_params: object) => {});
 let mayBind = false;
 let changed: (info: { state: number }) => void;
+const stop = mock(async () => changed({ state: 3 }));
 mock.module('tasks-@kit.ArkData', () => ({ preferences: {
   StorageType: { GSKV: 1 },
   getPreferencesSync: () => ({
@@ -41,7 +53,8 @@ mock.module('tasks-@kit.FormKit', () => ({
   formBindingData: { createFormBindingData: (data: object) => data },
   formProvider: { updateForm }
 }));
-mock.module('tasks-@kit.PerformanceAnalysisKit', () => ({ hilog: { warn() {} } }));
+mock.module('tasks-@kit.PerformanceAnalysisKit', () => ({ hilog: { warn() {}, info() {} } }));
+const setUIContext = mock(async (_path: string, _storage: Map<string, string>) => {});
 mock.module('tasks-@kit.ArkUI', () => ({ floatingBall: {
   isFloatingBallEnabled: () => true,
   FloatingBallTemplate: { NORMAL: 2 },
@@ -53,7 +66,7 @@ mock.module('tasks-@kit.ArkUI', () => ({ floatingBall: {
   bind, unbind,
   create: async () => ({
     onStateChange(callback: typeof changed) { changed = callback; }, offStateChange() {},
-    setUIContext: async () => {}, start, stop: async () => changed({ state: 3 })
+    setUIContext, start, restoreMainWindow: restore, stop
   })
 } }));
 mock.module('tasks-@kit.AbilityKit', () => ({ abilityAccessCtrl: {
@@ -63,7 +76,7 @@ mock.module('tasks-@kit.AbilityKit', () => ({ abilityAccessCtrl: {
 
 const { publishCards } = await import('./project/entry/src/main/ets/surfaces/cards.ets');
 const { default: Form } = await import('./project/entry/src/main/ets/surfaces/TaskFormAbility.ets');
-const { TaskFloat } = await import('./project/entry/src/main/ets/surfaces/TaskFloat.ets');
+const { TaskFloat, TaskFloatPage } = await import('./project/entry/src/main/ets/surfaces/TaskFloat.ets');
 
 test('scheduled refresh and new cards clear stale or future counts without republishing the snapshot', () => {
   const form = new Form();
@@ -121,6 +134,126 @@ test('Float View needs a foreground tap and consent that still belongs to that w
   await toggle();
   expect(start).toHaveBeenCalledTimes(1);
   expect(bind).not.toHaveBeenCalled();
+  await task.close();
+});
+
+test('the floating ball stays off until the user opts in, even with a system grant', async () => {
+  const task = new TaskFloat();
+  task.foreground({});
+  mayBind = true;
+  bind.mockClear();
+  start.mockClear();
+  try {
+    await task.toggle({ applicationInfo: { accessTokenId: 1 } }, new TaskStatus());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(bind).not.toHaveBeenCalled();
+    restore.mockClear();
+    await task.restore();
+    await task.close();
+    await task.restore();
+    expect(restore).toHaveBeenCalledTimes(1);
+  } finally {
+    mayBind = false;
+  }
+});
+
+test('a Float View without a stage store or host context tracks status and restores only its own window', async () => {
+  const task = new TaskFloat();
+  const status = new TaskStatus();
+  const context = { applicationInfo: { accessTokenId: 1 }, eventHub: new EventEmitter() };
+  let restoration: Promise<void> | undefined;
+  context.eventHub.on('restoreTask', () => { restoration = task.restore(); });
+  const now = new Date(2026, 1, 3, 10, 3).getTime();
+  status.update(['online', '0', '1', '0', 'running'], now);
+  restore.mockClear();
+  setUIContext.mockClear();
+  mayBind = true;
+  try {
+    task.foreground({});
+    await task.toggle(context, status);
+    changed({ state: 1 });
+    const page = TaskFloatPage.current;
+    expect(page.storage.get('status')).toBe('running');
+    expect(page.storage.get('updated')).toBe('2026-02-03 10:03');
+    expect(setUIContext.mock.calls[0][1]).toBe(page.storage);
+    task.foreground();
+    status.update(['online', '1', '0', '0', 'waiting'], now + 60_000);
+    task.update(status);
+    expect(page.storage.get('status')).toBe('waiting');
+    expect(page.storage.get('updated')).toBe('2026-02-03 10:04');
+    page.requestRestore();
+    expect(restore).toHaveBeenCalledTimes(1);
+    task.foreground({});
+    await restoration;
+    expect(TaskFloatPage.current).toBeUndefined();
+    await task.toggle(context, new TaskStatus());
+    expect(TaskFloatPage.current.storage.get('status')).toBe('unknown');
+    expect(TaskFloatPage.current.storage.get('updated')).toBe('');
+    page.requestRestore();
+    expect(restore).toHaveBeenCalledTimes(1);
+  } finally {
+    await task.close();
+    mayBind = false;
+  }
+});
+
+test('a refused restore keeps the Float View open until a successful retry', async () => {
+  const task = new TaskFloat();
+  const context = { applicationInfo: { accessTokenId: 1 }, eventHub: new EventEmitter() };
+  context.eventHub.on('restoreTask', () => task.restore());
+  task.foreground({});
+  mayBind = true;
+  restore.mockClear();
+  stop.mockClear();
+  try {
+    await task.toggle(context, new TaskStatus());
+    const failed = TaskFloatPage.current;
+    changed({ state: 6 });
+    expect(TaskFloatPage.current).toBeUndefined();
+    await task.toggle(context, new TaskStatus());
+    changed({ state: 1 });
+    failed.requestRestore();
+    expect(restore).not.toHaveBeenCalled();
+    const page = TaskFloatPage.current;
+    restore.mockRejectedValueOnce({ code: 1300032 });
+    await task.restore();
+    expect(stop).not.toHaveBeenCalled();
+    expect(TaskFloatPage.current).toBe(page);
+    await task.restore();
+    expect(restore).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(TaskFloatPage.current).toBeUndefined();
+  } finally {
+    await task.close();
+    mayBind = false;
+  }
+});
+
+test('a late restore cannot close a replacement Float View', async () => {
+  const task = new TaskFloat();
+  const context = { applicationInfo: { accessTokenId: 1 } };
+  task.foreground({});
+  mayBind = true;
+  const pending = Promise.withResolvers<void>();
+  try {
+    await task.toggle(context, new TaskStatus());
+    changed({ state: 1 });
+    restore.mockReturnValueOnce(pending.promise);
+    const restoring = task.restore();
+    await task.close();
+    await task.toggle(context, new TaskStatus());
+    changed({ state: 1 });
+    const replacement = TaskFloatPage.current;
+    expect(replacement).toBeDefined();
+    stop.mockClear();
+    pending.resolve();
+    await restoring;
+    expect(stop).not.toHaveBeenCalled();
+    expect(TaskFloatPage.current).toBe(replacement);
+  } finally {
+    await task.close();
+    mayBind = false;
+  }
 });
 
 test('a collapsed Float View follows the current task and releases the ball on close', async () => {
@@ -134,7 +267,7 @@ test('a collapsed Float View follows the current task and releases the ball on c
   try {
     task.foreground({});
     status.update(['online', '0', '1', '0', 'running'], 1);
-    await task.toggle(context, status);
+    await task.toggle(context, status, true);
     expect(bind.mock.calls[0][2]).toMatchObject({ content: 'app.string.tasks_running' });
     changed({ state: 1 });
     status.update(['online', '1', '0', '0', 'waiting'], 2);
@@ -161,9 +294,10 @@ test('a failed ball binding still starts the authorized Float View', async () =>
   start.mockClear();
   bind.mockRejectedValueOnce({ code: 801 });
   try {
-    await task.toggle({ applicationInfo: { accessTokenId: 1 } }, new TaskStatus());
+    await task.toggle({ applicationInfo: { accessTokenId: 1 } }, new TaskStatus(), true);
     expect(start).toHaveBeenCalledTimes(1);
   } finally {
+    await task.close();
     mayBind = false;
   }
 });

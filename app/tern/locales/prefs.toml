@@ -26910,6 +26910,21 @@ vi = "Khi Tern ở phía trước, tác nhân nằm ngoài khung đang hoạt đ
 zh-Hans = "Tern 在前台时，当前窗格之外的智能体会针对上方开启的每种通知播放声音。"
 zh-Hant = "Tern 在前景時，目前窗格以外的智慧代理會針對上方開啟的每種通知播放音效。"
 
+[prefs.agents.floating_ball]
+en = "Floating ball"
+zh-Hans = "闪控球"
+zh-Hant = "閃控球"
+
+[prefs.agents.floating_ball_detail]
+en = "Minimize the next Float View to a ball that shows the current task."
+zh-Hans = "下次开启闪控窗时，可将它收起为显示当前任务状态的闪控球。"
+zh-Hant = "下次開啟閃控窗時，可將它收起為顯示目前任務狀態的閃控球。"
+
+[prefs.agents.huawei_push_detail]
+en = "Share this device’s push token with {origin} to receive alerts when Tern is closed."
+zh-Hans = "向 {origin} 提供本机推送令牌，以便在 Tern 退出后接收提醒。"
+zh-Hant = "向 {origin} 提供本機推播權杖，以便在 Tern 結束後接收提醒。"
+
 [prefs.agents.live_activity]
 en = "Live Activity"
 ar = "النشاط المباشر"

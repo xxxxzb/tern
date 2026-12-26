@@ -3,6 +3,25 @@ import { floatingBall, floatView, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { TaskStatus, updated } from './status';
 
+export const RESTORE_TASK = 'restoreTask';
+
+export class TaskFloatPage {
+  static current?: TaskFloatPage;
+  readonly storage: LocalStorage = new LocalStorage();
+
+  private readonly hub: common.EventHub;
+
+  constructor(hub: common.EventHub) {
+    this.hub = hub;
+  }
+
+  requestRestore(): void {
+    if (TaskFloatPage.current === this) {
+      this.hub.emit(RESTORE_TASK);
+    }
+  }
+}
+
 export function taskLabel(status: string): Resource {
   switch (status) {
     case 'running': return $r('app.string.tasks_running');
@@ -38,7 +57,7 @@ export class TaskFloat {
   private collapsed: boolean = false;
   private current: string = 'unknown';
   private ballContext?: common.UIAbilityContext;
-  private storage?: LocalStorage;
+  private page?: TaskFloatPage;
   private phase: Phase = Phase.Idle;
   private generation: number = 0;
 
@@ -48,8 +67,8 @@ export class TaskFloat {
   }
 
   update(status: TaskStatus): void {
-    this.storage?.setOrCreate('status', status.current);
-    this.storage?.setOrCreate('updated', updated(status.changedAt));
+    this.page?.storage.setOrCreate('status', status.current);
+    this.page?.storage.setOrCreate('updated', updated(status.changedAt));
     if (this.current !== status.current) {
       this.current = status.current;
       this.refreshBall();
@@ -109,13 +128,32 @@ export class TaskFloat {
       this.ball = undefined;
       this.ballContext = undefined;
       this.controller = undefined;
-      this.storage = undefined;
+      if (TaskFloatPage.current === this.page) {
+        TaskFloatPage.current = undefined;
+      }
+      this.page = undefined;
       this.phase = Phase.Idle;
       try {
         controller.offStateChange();
       } catch (error) {
         hilog.warn(0, 'Tern', 'Cannot detach Float View (%{public}d)', error.code);
       }
+    }
+  }
+
+  async restore(): Promise<void> {
+    const controller = this.controller;
+    if (!controller || this.phase === Phase.Stopping) {
+      return;
+    }
+    try {
+      await controller.restoreMainWindow();
+    } catch (error) {
+      hilog.warn(0, 'Tern', 'Cannot restore main window (%{public}d)', error.code);
+      return;
+    }
+    if (this.controller === controller) {
+      await this.close();
     }
   }
 
@@ -138,7 +176,7 @@ export class TaskFloat {
     }
   }
 
-  async toggle(context: common.UIAbilityContext, status: TaskStatus): Promise<void> {
+  async toggle(context: common.UIAbilityContext, status: TaskStatus, ball: boolean = false): Promise<void> {
     if (!this.front || (this.phase !== Phase.Idle && this.phase !== Phase.Running)) {
       return;
     }
@@ -190,15 +228,11 @@ export class TaskFloat {
           }
         }
       });
-      this.storage = new LocalStorage();
-      this.storage.setOrCreate('activate', () => {
-        controller.restoreMainWindow().catch(() => {
-          hilog.warn(0, 'Tern', 'Cannot restore main window');
-        });
-      });
+      this.page = new TaskFloatPage(context.eventHub);
       this.update(status);
-      await controller.setUIContext('pages/FloatTask', this.storage);
-      if (this.generation === generation && this.controller === controller) {
+      TaskFloatPage.current = this.page;
+      await controller.setUIContext('pages/FloatTask', this.page.storage);
+      if (ball && this.generation === generation && this.controller === controller) {
         await this.bindBall(context, controller);
       }
       if (this.generation !== generation || this.controller !== controller) {

@@ -17,7 +17,10 @@ Bun.plugin({
 const grant = 'AAAAAAAAAAAAAAAAAAAAAA';
 const route = grant + '.pane-42';
 const launch = { launchReasonMessage: 'ReasonMessage_Notification' };
+let focused = true;
+let showing = true;
 const context = {
+  windowStage: { getMainWindowSync: () => ({ isFocused: () => focused, isWindowShowing: () => showing }) },
   abilityInfo: { bundleName: 'org.example.phone', name: 'EntryAbility', moduleName: 'entry' },
   applicationInfo: { labelId: 1 },
   resourceManager: { getStringSync: () => 'Tern', getStringByNameSync: (name: string) => name },
@@ -31,19 +34,26 @@ let permissionRequests = 0;
 let agentReady: Promise<void> | undefined;
 const published: string[] = [];
 let receive: ((message: { data: string }) => void) | undefined;
+let startError: number | undefined;
 let rotate: (token: string) => void;
 let getToken = async () => 'initial';
-const tokens: (string | undefined)[] = [];
+const registrations: [string | undefined, number][] = [];
 const alerts = new Map<string, any>();
 const removed: number[] = [];
 const views = new Map<number, any>();
 const transitions: string[] = [];
+let liveResult = 0;
+let liveDenied = false;
 Object.assign(globalThis, { canIUse: () => true });
 mock.module('libentry.so', () => ({ default: {
-  pushEnabled: () => enabled, pushToken: (token?: string) => tokens.push(token),
+  pushEnabled: () => enabled,
+  pushToken: (token: string | undefined, status: number) => registrations.push([token, status]),
 } }));
 mock.module('@kit.PushKit', () => ({ pushService: {
-  receiveMessage: (_: string, __: unknown, cb: typeof receive) => { receive = cb; },
+  receiveMessage: (_: string, __: unknown, cb: typeof receive) => {
+    if (startError) throw { code: startError };
+    receive = cb;
+  },
   on: (_: string, __: unknown, cb: typeof rotate) => { rotate = cb; },
   off: () => {}, getToken: () => getToken(),
 } }));
@@ -72,6 +82,7 @@ mock.module('@kit.NotificationKit', () => ({ notificationManager: {
 } }));
 mock.module('@kit.LiveViewKit', () => ({ liveViewManager: {
   LifeCycleMode: { AUTO_STOP_WHEN_APP_TERMINATE: 1 },
+  LayoutType: { LAYOUT_TYPE_DEFAULT: -1 },
   isLiveViewEnabled: async () => permission,
   getActiveLiveView: async (id: number) => {
     if (!views.has(id)) throw { code: 1003500009 };
@@ -79,8 +90,9 @@ mock.module('@kit.LiveViewKit', () => ({ liveViewManager: {
   },
   startLiveView: async (view: any) => {
     transitions.push('start');
+    if (liveDenied) throw { code: 1003500005 };
     views.set(view.id, view);
-    return { resultCode: 0 };
+    return { resultCode: liveResult };
   },
   updateLiveView: async (view: any) => {
     transitions.push('update');
@@ -98,12 +110,20 @@ const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 const run = (op: string, args: string[]) => api.notification(context, op, args);
 
 beforeEach(() => {
+  focused = showing = true;
+  liveResult = 0;
+  liveDenied = false;
+  views.clear();
+  transitions.length = 0;
+  agentReady = undefined;
   enabled = false;
   permission = true;
   permissionRequests = 0;
   receive = undefined;
+  startError = undefined;
   alerts.clear();
-  tokens.length = 0;
+  getToken = async () => 'initial';
+  registrations.length = 0;
   published.length = 0;
 });
 
@@ -172,53 +192,124 @@ test('a local notification retains the exact cold-start route without a push ser
   api.startNotifications({ context });
   expect(api.notificationClick(want, launch)).toBe(target);
   expect(api.notificationClick(want, {})).toBeUndefined();
-  expect(tokens).toEqual([]);
+  expect(registrations).toEqual([]);
   api.stopNotifications();
 });
 
-test('local live view checks permission, follows a new task and ends even with a pending update', async () => {
-  const label = '0123456789abcdef';
-  const first = 'pane:ohos:{"host":18446744073709551615,"window":2,"space":3,"key":4,"tab":5,"pane":1}';
-  const second = first.replace('"pane":1', '"pane":2');
-  const show = (state: string, target: string) =>
-    run('notifyLive', [label, 'PROGRESS', JSON.stringify({ state, target, title: 'private' }), '180', '0']);
-  show('working', 'pane:1');
+const liveLabel = '0123456789abcdef';
+const liveTarget = 'pane:ohos:{"host":18446744073709551615,"window":2,"space":3,"key":4,"tab":5,"pane":1}';
+const show = (create: boolean, state = 'working', target = liveTarget, event = 'PROGRESS') =>
+  run('notifyLive', [liveLabel, event, JSON.stringify({ create, state, target, title: 'private' }), '180', '0']);
+const end = () => run('notifyEnd', [liveLabel, '', '0']);
+
+test('local live view requires PROGRESS, permission, a foreground window and an explicit start', async () => {
+  show(true, 'working', 'pane:1');
+  show(true, 'working', liveTarget, 'TEST');
+  show(true, 'done');
+  show(false);
+  run('notifyLive', [liveLabel, 'PROGRESS', JSON.stringify({ state: 'working', target: liveTarget }), '180', '0']);
   await settle();
-  expect(views.size).toBe(0);
   permission = false;
-  show('working', first);
+  show(true);
   await settle();
-  expect(views.size).toBe(0);
   permission = true;
-  show('working', first);
-  show('waiting', second);
+  showing = false;
+  show(true);
+  await settle();
+  showing = true;
+  const deferred = Promise.withResolvers<void>();
+  agentReady = deferred.promise;
+  show(true);
+  await settle();
+  focused = false;
+  deferred.resolve();
+  await settle();
+  expect(transitions).toEqual([]);
+});
+
+test('local live view uses a private basic layout, follows only its task in background and ends immediately', async () => {
+  show(true);
   await settle();
   const [view] = views.values();
   expect(view.isMute).toBe(true);
   expect(JSON.stringify(view)).not.toContain('private');
-  expect(view.liveViewData.primary.aliveTime).toBe(180);
-  expect(api.notificationClick(view.liveViewData.primary.clickAction, launch)).toBe(second);
-  show('working', first);
-  run('notifyEnd', [label, '', '0']);
+  const primary = view.liveViewData.primary;
+  expect(primary.title).toBe('Tern');
+  expect(primary.content).toEqual([{ text: 'live_working' }]);
+  expect(primary.layoutData).toEqual({ layoutType: -1 });
+  expect(primary.aliveTime).toBe(180);
+  expect(primary.keepTime).toBe(0);
+  expect(api.notificationClick(primary.clickAction, launch)).toBe(liveTarget);
+  focused = showing = false;
+  show(false, 'waiting', liveTarget.replace('"pane":1', '"pane":2'));
+  show(false, 'waiting');
+  await settle();
+  expect(views.get(view.id).liveViewData.primary.content).toEqual([{ text: 'live_waiting' }]);
+  show(false);
+  end();
   await settle();
   expect(views.size).toBe(0);
-  expect(transitions).toEqual(['start', 'update', 'update', 'stop']);
+  expect(transitions).toEqual(['start', 'update', 'stop']);
+});
+
+test('local live view never restarts a rejected or dismissed task on updates', async () => {
+  liveDenied = true;
+  show(true);
+  show(false, 'waiting');
+  await settle();
+  end();
+  await settle();
+  expect(transitions).toEqual(['start']);
+  liveDenied = false;
+  show(true);
+  await settle();
+  views.clear();
+  show(false, 'waiting');
+  show(false);
+  await settle();
+  expect(views.size).toBe(0);
+  expect(transitions).toEqual(['start', 'start']);
+});
+
+test('local live view removes a partially created layout and ignores later updates', async () => {
+  liveResult = 3;
+  show(true);
+  show(false, 'waiting');
+  await settle();
+  expect(views.size).toBe(0);
+  expect(transitions).toEqual(['start', 'stop']);
+});
+
+test('local live view cancels a pending start on end or ability teardown', async () => {
+  for (const cancel of [end, api.stopNotifications]) {
+    const deferred = Promise.withResolvers<void>();
+    agentReady = deferred.promise;
+    show(true);
+    await settle();
+    cancel();
+    deferred.resolve();
+    await settle();
+    expect(transitions).toEqual([]);
+  }
 });
 
 test('Push Kit stays off by default, rejects denied registration and ignores late tokens after rotation or teardown', async () => {
   api.startNotifications({ context });
   expect(receive).toBeUndefined();
   expect(api.notificationClick({ parameters: { ternPushId: route } }, launch)).toBeUndefined();
+  run('notifyRegister', []);
+  await settle();
+  expect(registrations).toEqual([[undefined, -1]]);
   enabled = true;
   api.startNotifications({ context });
   permission = false;
   run('notifyRegister', []);
   await settle();
-  expect(tokens).toEqual([undefined]);
+  expect(registrations.at(-1)).toEqual([undefined, -2]);
   permission = true;
   run('notifyRegister', []);
   await settle();
-  expect(tokens.at(-1)).toBe('initial');
+  expect(registrations.at(-1)).toEqual(['initial', 0]);
   const pending = Promise.withResolvers<string>();
   getToken = () => pending.promise;
   run('notifyRegister', []);
@@ -229,7 +320,74 @@ test('Push Kit stays off by default, rejects denied registration and ignores lat
   api.stopNotifications();
   rotate('after teardown');
   await settle();
-  expect(tokens).toEqual([undefined, 'initial', 'new']);
+  expect(registrations).toEqual([[undefined, -1], [undefined, -2], ['initial', 0], ['new', 0]]);
+});
+
+test('a Push Kit startup error survives until registration and clears on restart', async () => {
+  enabled = true;
+  startError = 1000900012;
+  api.startNotifications({ context });
+  run('notifyRegister', []);
+  await settle();
+  api.stopNotifications();
+  startError = undefined;
+  api.startNotifications({ context });
+  run('notifyRegister', []);
+  await settle();
+  api.stopNotifications();
+  expect(registrations).toEqual([[undefined, 1000900012], ['initial', 0]]);
+});
+
+test('registration forwards only numeric Push Kit errors and distinguishes an empty result', async () => {
+  enabled = true;
+  api.startNotifications({ context });
+  getToken = async () => { throw { code: 1000900010, message: 'private details' }; };
+  run('notifyRegister', []);
+  await settle();
+  expect(registrations).toEqual([[undefined, 1000900010]]);
+  for (const code of ['private details', -1, 1.5, 0xFFFFFFFF, undefined]) {
+    registrations.length = 0;
+    getToken = async () => { throw { code }; };
+    run('notifyRegister', []);
+    await settle();
+    expect(registrations).toEqual([[undefined, -3]]);
+  }
+  getToken = async () => '';
+  run('notifyRegister', []);
+  await settle();
+  api.stopNotifications();
+  expect(registrations.at(-1)).toEqual(['', 0]);
+});
+
+test('denying the notification prompt supersedes a pending registration', async () => {
+  enabled = true;
+  api.startNotifications({ context });
+  const pending = Promise.withResolvers<string>();
+  getToken = () => pending.promise;
+  run('notifyRegister', []);
+  await settle();
+  permission = false;
+  run('notifyPermission', []);
+  await settle();
+  pending.resolve('stale');
+  await settle();
+  api.stopNotifications();
+  expect(registrations).toEqual([[undefined, -2]]);
+});
+
+test('a late registration error cannot replace a rotated token or outlive the ability', async () => {
+  enabled = true;
+  api.startNotifications({ context });
+  for (const finish of [() => rotate('new'), () => api.stopNotifications()]) {
+    const pending = Promise.withResolvers<string>();
+    getToken = () => pending.promise;
+    run('notifyRegister', []);
+    await settle();
+    finish();
+    pending.reject({ code: 1000900010 });
+    await settle();
+  }
+  expect(registrations).toEqual([['new', 0]]);
 });
 
 test('gateway routes anonymous alerts, foreground receives without clicking, and clear revokes the same id', async () => {
@@ -244,6 +402,9 @@ test('gateway routes anonymous alerts, foreground receives without clicking, and
     expect(await deliverHarmony(provider, device, grant, { ...notice, kind }, send)).toBe(204);
   }
   const [urgent, done, failed, clear] = requests;
+  expect(urgent.body.pushOptions.testMessage).toBeUndefined();
+  expect(await deliverHarmony({ ...provider, testMessage: true }, device, grant, notice, send)).toBe(204);
+  expect(requests[4].body.pushOptions.testMessage).toBe(true);
   expect(urgent.url).toEndWith('/v3/123/messages:send');
   expect(JSON.stringify(requests)).not.toContain(notice.sealed);
   const alert = urgent.body.payload.notification;

@@ -13,7 +13,7 @@ import { refreshPush } from '../push';
 import { KeyboardWindow } from '../keyboard';
 import { pick } from '../picker';
 import { publishCards } from '../surfaces/cards';
-import { TaskFloat } from '../surfaces/TaskFloat';
+import { RESTORE_TASK, TaskFloat } from '../surfaces/TaskFloat';
 import { TaskStatus } from '../surfaces/status';
 import { routeUrl } from '../routes';
 import tern from 'libentry.so';
@@ -25,6 +25,9 @@ export default class EntryAbility extends UIAbility {
   private scanning: boolean = false;
   private tasks: TaskStatus = new TaskStatus();
   private taskFloat: TaskFloat = new TaskFloat();
+  private restoreTask = (): void => {
+    this.taskFloat.restore();
+  };
   private edits?: EditMenu;
   private shares: ShareReceiver = new ShareReceiver();
   private shareError?: Resource;
@@ -153,7 +156,7 @@ export default class EntryAbility extends UIAbility {
         }
         this.taskFloat.update(this.tasks);
       } else if (op === 'ternRoute' && args[0] === 'float') {
-        await this.taskFloat.toggle(this.context, this.tasks);
+        await this.taskFloat.toggle(this.context, this.tasks, args[1] === '1');
       } else if (op.startsWith('notify')) {
         notification(this.context, op, args);
       } else if (op === 'shareFailed') {
@@ -203,6 +206,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onCreate(want: Want, launch: AbilityConstant.LaunchParam): void {
+    this.context.eventHub.on(RESTORE_TASK, this.restoreTask);
     hilog.info(0, 'Tern', 'Ability created');
     startNotifications(this);
     tern.locale(i18n.System.getSystemLanguage(), i18n.System.is24HourClock());
@@ -245,6 +249,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    this.context.eventHub.off(RESTORE_TASK, this.restoreTask);
     this.taskFloat.foreground();
     this.taskFloat.close();
     this.edits?.close();

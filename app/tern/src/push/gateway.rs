@@ -149,12 +149,26 @@ fn approved_gateway(setting: Option<&str>, pinned: Option<&str>) -> Option<Strin
 const PINNED: Option<&str> = option_env!("TERN_OHOS_PUSH_GATEWAY");
 
 #[cfg(target_env = "ohos")]
+pub(crate) const LOCAL_HOST_KEY: Option<&str> = option_env!("TERN_OHOS_LOCAL_HOST_KEY");
+
+#[cfg(target_env = "ohos")]
+const LOCAL_CA: Option<&str> = option_env!("TERN_OHOS_LOCAL_CA");
+
+#[cfg(target_env = "ohos")]
+pub(crate) fn configured_gateway() -> Option<String> {
+	if LOCAL_HOST_KEY.is_some() != LOCAL_CA.is_some() {
+		return None;
+	}
+	approved_gateway(PINNED, PINNED)
+}
+
+#[cfg(target_env = "ohos")]
 static BUNDLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 #[cfg(target_env = "ohos")]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tern_ohos_push_enabled(bundle: *const std::ffi::c_char) -> bool {
-	if bundle.is_null() || approved_gateway(PINNED, PINNED).is_none() {
+	if bundle.is_null() || configured_gateway().is_none() {
 		return false;
 	}
 	// SAFETY: EntryAbility lends its terminated bundle name for the duration of
@@ -250,6 +264,24 @@ pub fn mint(
 	made(&reply, "grant")
 }
 
+/// Renews a private gateway grant. Only a missing or expired grant needs
+/// replacing.
+pub(super) fn renew(
+	net: &mut impl Transport,
+	origin: &str,
+	device: &str,
+	secret: &str,
+	grant: &str,
+) -> Result<bool, GatewayError> {
+	let url = format!("{origin}/v1/devices/{device}/grants/{grant}");
+	let reply = send(net, Method::Put, url, Some(secret), Some(json!({})))?;
+	match reply.status {
+		204 => Ok(true),
+		404 | 410 => Ok(false),
+		_ => Err(unavailable(&reply)),
+	}
+}
+
 /// Deletes a grant (`DELETE /v1/devices/{device}/grants/{grant}`).
 ///
 /// # Errors
@@ -320,9 +352,7 @@ pub fn answer(
 	call(net, Method::Post, url, Some(secret), Some(json!({ "sealed": sealed }))).map(drop)
 }
 
-/// Sends one call and sorts its status: a `2xx` answer, the device gone, or
-/// worth another try.
-fn call(
+fn send(
 	net: &mut impl Transport,
 	method: Method,
 	url: String,
@@ -332,17 +362,34 @@ fn call(
 	let request = Request { method, url, bearer: bearer.map(str::to_owned), body };
 	let reply = net.send(&request).map_err(GatewayError::Unavailable)?;
 	tracing::debug!(method = ?method, status = reply.status, "push gateway answered");
+	Ok(reply)
+}
+
+fn unavailable(reply: &Reply) -> GatewayError {
+	GatewayError::Unavailable(stencil_i18n::tr!(
+		"cli.push_gateway.the_push_gateway_answered",
+		status = stencil_i18n::Arg::display(&reply.status),
+		value_2 = stencil_i18n::Arg::display(
+			&(code(&reply.body).map_or_default(|code| format!(" ({code})")))
+		),
+	))
+}
+
+/// Sends one call and sorts its status: a `2xx` answer, the device gone, or
+/// worth another try.
+fn call(
+	net: &mut impl Transport,
+	method: Method,
+	url: String,
+	bearer: Option<&str>,
+	body: Option<Value>,
+) -> Result<Reply, GatewayError> {
+	let reply = send(net, method, url, bearer, body)?;
 	match reply.status {
 		200..300 => Ok(reply),
 		// A registration has no device yet for these to be about.
-		401 | 404 | 410 if request.bearer.is_some() => Err(GatewayError::Gone),
-		status => Err(GatewayError::Unavailable(stencil_i18n::tr!(
-			"cli.push_gateway.the_push_gateway_answered",
-			status = stencil_i18n::Arg::display(&status),
-			value_2 = stencil_i18n::Arg::display(
-				&(code(&reply.body).map_or_default(|code| format!(" ({code})")))
-			),
-		))),
+		401 | 404 | 410 if bearer.is_some() => Err(GatewayError::Gone),
+		_ => Err(unavailable(&reply)),
 	}
 }
 
@@ -384,9 +431,15 @@ impl std::fmt::Debug for Http {
 impl Default for Http {
 	fn default() -> Self {
 		use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+		let roots = RootCerts::PlatformVerifier;
+		#[cfg(target_env = "ohos")]
+		let roots = match LOCAL_CA {
+			Some(pem) => RootCerts::from(ureq::tls::Certificate::from_pem(pem.as_bytes()).ok()),
+			None => roots,
+		};
 		let tls = TlsConfig::builder()
 			.provider(TlsProvider::Rustls)
-			.root_certs(RootCerts::PlatformVerifier)
+			.root_certs(roots)
 			.build();
 		let config = ureq::Agent::config_builder()
 			.tls_config(tls)
@@ -532,6 +585,18 @@ mod tests {
 	impl Transport for Fixed {
 		fn send(&mut self, _: &Request) -> Result<Reply, String> {
 			Ok(Reply { status: self.0, body: self.1.as_bytes().to_vec() })
+		}
+	}
+
+	#[test]
+	fn only_no_content_confirms_private_grant_renewal() {
+		let attempt = |status| renew(&mut Fixed(status, ""), "https://g", "d", "s", "x");
+		assert_eq!(attempt(204), Ok(true));
+		for status in [404, 410] {
+			assert_eq!(attempt(status), Ok(false));
+		}
+		for status in [200, 202, 401, 403, 429, 503] {
+			assert!(matches!(attempt(status), Err(GatewayError::Unavailable(_))), "{status}");
 		}
 	}
 
