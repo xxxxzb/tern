@@ -5,6 +5,7 @@ import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { notification, notificationClick } from '../notifications';
+import { haptic } from '../haptics';
 import { pick } from '../picker';
 import tern from 'libentry.so';
 
@@ -121,6 +122,8 @@ export default class EntryAbility extends UIAbility {
       } else if (op === 'failed') {
         this.startupFailed = true;
         await this.reportFailure();
+      } else if (op === 'haptic') {
+        await haptic(args[0]);
       } else if (op === 'presented') {
         hilog.info(0, 'Tern', 'First frame presented');
       } else if (op === 'edit') {
@@ -247,6 +250,17 @@ export default class EntryAbility extends UIAbility {
       main?.off('windowRectChange', this.updateInsets);
     } catch (error) {
       hilog.warn(0, 'Tern', 'Window no longer available (%{public}d)', error.code);
+    }
+  }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    switch (level) {
+      case AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW:
+      case AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL:
+      case AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW:
+      case AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL:
+        tern.lowMemory();
+        break;
     }
   }
 

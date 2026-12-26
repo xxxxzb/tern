@@ -37,6 +37,7 @@ void stencil_ohos_touch(void *window, int32_t action, const TouchPoint *points, 
 // Native XComponent key code and ArkUI modifier bits (Ctrl=1, Shift=2, Alt=4, Fn=8).
 bool stencil_ohos_key(int32_t code, bool down, uint64_t modifiers, bool caps);
 bool stencil_ohos_back(void);
+void stencil_ohos_low_memory(void);
 
 #ifdef __cplusplus
 }

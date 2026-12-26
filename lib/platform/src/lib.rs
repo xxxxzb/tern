@@ -269,6 +269,9 @@ mod ohos_geometry;
 #[cfg(all(test, not(target_env = "ohos")))]
 #[path = "ohos/ime_test.rs"]
 mod ohos_ime;
+#[cfg(all(test, not(target_env = "ohos")))]
+#[path = "ohos/refresh.rs"]
+mod ohos_refresh;
 // The Android host's field sync with its input connection, tested everywhere.
 #[cfg(all(test, not(target_os = "android")))]
 #[allow(dead_code, reason = "only its tests run off Android")]

@@ -15,7 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
-- **HarmonyOS preview** — A native mobile client for remote terminals and agent chats on ARM64 phones and tablets.
+- **HarmonyOS preview** — Use remote terminals and agent chats on ARM64 phones and tablets, with touch feedback and adaptive scrolling.
 
 ### Fixed
 

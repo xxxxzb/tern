@@ -10,6 +10,7 @@ mod keys;
 #[cfg(feature = "notifications")]
 mod notifications;
 mod picker;
+mod refresh;
 #[cfg(feature = "secrets")]
 pub mod secrets;
 mod services;
@@ -208,6 +209,11 @@ unsafe extern "C" fn stencil_ohos_touch(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn stencil_ohos_low_memory() {
+	send_event(Event::Power(crate::PowerEvent::LowMemory));
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn stencil_ohos_back() -> bool {
 	let (reply, result) = flume::bounded(1);
 	post(Message::Back(reply));
@@ -228,6 +234,8 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 	let mut early_events = Vec::new();
 	let mut last_press = None;
 	let vsync = VSync::new();
+	let mut refresh = refresh::Refresh::default();
+	let mut requested = 0;
 	let mut reported = None;
 	loop {
 		let mut timeout = None;
@@ -251,6 +259,19 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 				timeout = host.due.map(|t| (t - host.now()).max(0.0));
 			}
 		}
+		if let Some(clock) = &vsync {
+			if !host.can_present() {
+				refresh = refresh::Refresh::default();
+			}
+			let (hz, release) = refresh.requested(host.now(), host.gate.limit());
+			if hz != requested {
+				clock.set_rate(hz);
+				requested = hz;
+			}
+			if let Some(wait) = release {
+				timeout = Some(timeout.map_or(wait, |t| t.min(wait)));
+			}
+		}
 		let message = if timeout == Some(0.0) && host.frame {
 			Message::Frame(generation, host.now())
 		} else if let Some(seconds) = timeout {
@@ -259,7 +280,6 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 				.recv_timeout(Duration::from_secs_f64(seconds.min(86400.0)))
 			{
 				Ok(message) => message,
-				Err(_) if host.frame => Message::Frame(generation, host.now()),
 				Err(_) => continue,
 			}
 		} else {
@@ -414,6 +434,8 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 						}
 					})
 					.collect::<Vec<_>>();
+				let first = &touches[0];
+				refresh.touch(action, first.key, first.pos, time, host.now());
 				host.touch(&mut app, action, &touches);
 			},
 			_ => {},

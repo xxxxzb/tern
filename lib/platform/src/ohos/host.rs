@@ -405,14 +405,31 @@ impl Host {
 		Err(HostError::Unsupported)
 	}
 
-	/// This host has no haptic feedback provider.
+	/// ArkTS checks the selected preset on the device when playing it.
 	pub const fn haptic_capability(&self) -> HapticCapability {
-		HapticCapability::Unsupported
+		HapticCapability::Unverified
 	}
 
-	/// Reports that haptics are unavailable.
-	pub const fn haptic(&mut self, _feedback: HapticFeedback) -> Result<HapticOutcome, HostError> {
-		Err(HostError::Unsupported)
+	/// Submits a single touch effect. The system may mute it.
+	///
+	/// # Errors
+	/// Returns an error if the foreground ability cannot accept the request.
+	pub fn haptic(&mut self, feedback: HapticFeedback) -> Result<HapticOutcome, HostError> {
+		if !self.can_present() {
+			return Err(HostError::Unsupported);
+		}
+		let effect = match feedback {
+			HapticFeedback::Selection | HapticFeedback::ImpactLight | HapticFeedback::ImpactSoft => {
+				"haptic.effect.soft"
+			},
+			HapticFeedback::ImpactMedium | HapticFeedback::ImpactHeavy => "haptic.effect.hard",
+			HapticFeedback::ImpactRigid => "haptic.effect.sharp",
+			HapticFeedback::Success => "haptic.notice.success",
+			HapticFeedback::Warning => "haptic.notice.warning",
+			HapticFeedback::Error => "haptic.notice.fail",
+		};
+		super::services::request("haptic", &[effect])?;
+		Ok(HapticOutcome::Submitted)
 	}
 
 	/// Requests or releases the foreground window's screen wake lock.

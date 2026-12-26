@@ -183,6 +183,11 @@ static napi_value insets(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
+static napi_value low_memory(napi_env env, napi_callback_info info) {
+    stencil_ohos_low_memory();
+    return NULL;
+}
+
 static napi_value back(napi_env env, napi_callback_info info) {
     napi_value result;
     napi_get_boolean(env, stencil_ohos_back(), &result);
@@ -215,6 +220,7 @@ static napi_value register_entry(napi_env env, napi_value exports) {
     static bool edit = true;
     const napi_property_descriptor methods[] = {
         { .utf8name = "origin", .method = origin },
+        { .utf8name = "lowMemory", .method = low_memory },
         { .utf8name = "locale", .method = locale },
         { .utf8name = "edit", .method = answered, .data = &edit },
         { .utf8name = "init", .method = init },

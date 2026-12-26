@@ -2,6 +2,13 @@ use std::{ffi::c_void, ptr::NonNull};
 
 use super::{Message, post};
 
+#[repr(C)]
+struct RateRange {
+	min:      i32,
+	max:      i32,
+	expected: i32,
+}
+
 #[link(name = "native_vsync")]
 unsafe extern "C" {
 	fn OH_NativeVSync_Create(name: *const libc::c_char, length: u32) -> *mut c_void;
@@ -11,6 +18,7 @@ unsafe extern "C" {
 		data: *mut c_void,
 	) -> i32;
 	fn OH_NativeVSync_GetPeriod(vsync: *mut c_void, period: *mut i64) -> i32;
+	fn OH_NativeVSync_SetExpectedFrameRateRange(vsync: *mut c_void, range: *mut RateRange) -> i32;
 	fn OH_NativeVSync_Destroy(vsync: *mut c_void);
 }
 
@@ -34,6 +42,16 @@ impl VSync {
 				tick,
 				std::ptr::without_provenance_mut(generation),
 			) == 0
+		}
+	}
+
+	pub fn set_rate(&self, hz: i32) {
+		let mut range = RateRange { min: hz.min(60), max: hz, expected: hz };
+		// SAFETY: the handle is live and the range has the SDK's three int32_t
+		// fields.
+		let rc = unsafe { OH_NativeVSync_SetExpectedFrameRateRange(self.0.as_ptr(), &raw mut range) };
+		if rc != 0 {
+			tracing::debug!(rc, hz, "vsync rate request declined");
 		}
 	}
 

@@ -3,6 +3,7 @@ export function config(density: number, fontScale: number, dark: boolean): void;
 export function foreground(active: boolean): void;
 export function insets(left: number, top: number, right: number, bottom: number, keyboard: number): void;
 export function back(): boolean;
+export function lowMemory(): void;
 export function stop(): void;
 export function answer(id: string, index: number): void;
 export function picked(id: string, names: string[], fds: number[]): void;
