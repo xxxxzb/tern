@@ -1397,7 +1397,7 @@ pub(super) fn update(
 		cache,
 		sink: Sink::default(),
 		focused: doc.focused(),
-		items: true,
+		shape: Shape::Platform,
 		chain: None,
 	};
 	let walked = w.visit_root(Ctx::root(locale), force);
@@ -1527,7 +1527,7 @@ pub(super) fn tree(doc: &Document, title: Option<&str>, shape: Shape) -> TreeUpd
 		cache: &mut cache,
 		sink: Sink::default(),
 		focused: doc.focused(),
-		items: shape == Shape::Platform,
+		shape,
 		chain: None,
 	};
 	w.visit_root(Ctx::root(locale), true);
@@ -1585,7 +1585,7 @@ pub(super) fn focused(doc: &Document, title: Option<&str>) -> TreeUpdate {
 		cache: &mut cache,
 		sink: Sink::default(),
 		focused: Some(target),
-		items: true,
+		shape: Shape::Platform,
 		chain: Some(&chain),
 	};
 	w.visit_root(Ctx::root(locale), true);
@@ -1666,9 +1666,7 @@ struct Walk<'a> {
 	sink:    Sink,
 	/// The focused element.
 	focused: Option<NodeId>,
-	/// A virtual container's unnamed items stay nodes of their own
-	/// ([`Shape`]).
-	items:   bool,
+	shape:   Shape,
 	/// When present, each ancestor on the path to [`Self::focused`] maps to
 	/// the single child to descend into so siblings stay unwalked.
 	chain:   Option<&'a HashMap<NodeId, NodeId>>,
@@ -2003,7 +2001,7 @@ impl<'a> Walk<'a> {
 			menu:           ctx.menu || self.doc.a11y.listeners(id).pointer_down(),
 			sectioned:      ctx.sectioned
 				|| matches!(tag, Tag::Article | Tag::Aside | Tag::Main | Tag::Nav | Tag::Section),
-			item:           self.items && self.doc.virtuals.contains_key(&id),
+			item:           self.shape == Shape::Platform && self.doc.virtuals.contains_key(&id),
 			locale:         ctx.locale.at(self.doc.node(id), &self.names),
 			exposed_locale: ctx.exposed_locale,
 		}
@@ -2204,6 +2202,14 @@ impl<'a> Walk<'a> {
 		} else {
 			self.role(id, n, tag, listeners, focusable, inner)
 		};
+		#[cfg(target_env = "ohos")]
+		let role = role.map(|role| {
+			if self.shape == Shape::Platform && doc.is_secret(id) {
+				Role::PasswordInput
+			} else {
+				role
+			}
+		});
 		// Registered before its frame, bounds and content are placed.
 		let rootable = role.is_some() && spaced(n, tag, content.is_some());
 		if rootable && let Some(space) = self.root(id, n) {

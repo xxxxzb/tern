@@ -710,6 +710,27 @@ fn secret_fields_expose_only_masks() {
 }
 
 #[test]
+fn secret_values_do_not_name_or_describe_other_controls() {
+	let mut app = app();
+	let body = app.ui.body();
+	let secret = el(&mut app, body, Tag::Input, &[("id", "pin"), ("type", "password")]);
+	let button = el(&mut app, body, Tag::Button, &[
+		("aria-labelledby", "pin caption"),
+		("aria-describedby", "pin"),
+	]);
+	let caption = el(&mut app, body, Tag::Span, &[("id", "caption")]);
+	app.ui.append_text(caption, "Unlock");
+	let nested = el(&mut app, caption, Tag::Input, &[]);
+	app.ui.set_secret(nested, true);
+	for field in [secret, nested] {
+		app.ui.set_input_value(field, "sensitive");
+	}
+	let update = tree(&mut app);
+	assert_eq!(node(&update, button).label(), Some("Unlock"));
+	assert_eq!(node(&update, button).description(), None);
+}
+
+#[test]
 fn name_precedence_follows_accname() {
 	let mut app = app();
 	let body = app.ui.body();

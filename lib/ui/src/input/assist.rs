@@ -175,6 +175,10 @@ fn pointer_event(doc: &Document, kind: EventKind, target: NodeId, button: Pointe
 	event.y = c.y;
 	event.button = button;
 	event.clicks = 1;
+	#[cfg(target_env = "ohos")]
+	{
+		event.pointer.kind = super::PointerType::Touch;
+	}
 	event
 }
 
@@ -202,6 +206,10 @@ fn click(doc: &mut Document, target: NodeId) {
 	if doc.contains(target) {
 		let mut click = pointer_event(doc, EventKind::Click, target, PointerButton::Primary);
 		dispatch(doc, &mut click);
+		#[cfg(target_env = "ohos")]
+		{
+			doc.input.tapped = Some(super::PointerType::Touch);
+		}
 	}
 }
 

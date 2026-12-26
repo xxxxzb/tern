@@ -178,6 +178,8 @@ fn referenced(doc: &Document, names: &Names, n: &Node, attr: crate::Atom) -> Opt
 		text.space = true;
 		if let Some(label) = attr_text(t, names.aria_label) {
 			text.push(&label);
+		} else if doc.is_secret(target) {
+			continue;
 		} else if t.tag().is_some_and(Tag::is_text_field) {
 			text.push(&t.input.field().value);
 		} else if t.tag() == Some(Tag::Svg) {
@@ -242,6 +244,8 @@ fn content(doc: &Document, names: &Names, node: NodeId, skip: NodeId, out: &mut 
 		}
 		if let Some(label) = attr_text(c, names.aria_label) {
 			out.push(&label);
+		} else if doc.is_secret(child) {
+			continue;
 		} else if tag == Tag::Img {
 			if let Some(alt) = attr_text(c, names.alt) {
 				out.push(&alt);
