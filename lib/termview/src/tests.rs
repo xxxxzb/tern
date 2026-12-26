@@ -626,6 +626,41 @@ fn the_composer_spellchecks_unless_autocorrect_is_off() {
 }
 
 #[test]
+fn a_keyboard_keeps_the_last_input_row_in_view_without_resizing_the_program() {
+	<stencil_effects::Effects as stencil_ui::Plugin>::register();
+	<stencil_kit::Kit as stencil_ui::Plugin>::register();
+	let mut doc = Document::new();
+	doc.add_compiled(&SHEET);
+	doc.set_viewport(800.0, 600.0, 1.0);
+	let body = doc.body();
+	let mut grid = Grid::mount(&mut doc, body);
+	grid.adopt_cell(&mut doc, Cell(Metrics { font: 13, w: 8.0, h: 17.0, advance: 8.0 }));
+	let inbox = stencil_term::Inbox::new();
+	let mut term = Terminal::remote(stencil_term::Screen::new(80, 24), Silent, &inbox);
+	inbox.push(b"\x1b[24;1H$ ");
+	term.pump();
+	grid.focus(&mut doc);
+	for height in [440_u16, 310, 180, 310, 440] {
+		doc.style(grid.root())
+			.set(P::Width, Length::Px(800.0))
+			.set(P::Height, Length::Px(f32::from(height)));
+		doc.update(0.0);
+		let fit = grid.fit_keyboard(&doc);
+		assert!(fit.resize.is_none());
+		grid.draw(&mut doc, &mut term);
+		doc.update(0.0);
+		let row = doc.rect(grid.typing.input).raw().y - doc.rect(grid.root()).raw().y;
+		assert!(
+			row > 0. && row + 17. <= f32::from(height),
+			"caret at {row} in {height}, scroll {}, viewport {}",
+			grid.view.scroll,
+			grid.view.view_h
+		);
+		assert_eq!(term.screen().rows(), 24);
+	}
+}
+
+#[test]
 fn the_input_field_follows_the_cursor() {
 	<stencil_effects::Effects as stencil_ui::Plugin>::register();
 	<stencil_kit::Kit as stencil_ui::Plugin>::register();

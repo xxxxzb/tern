@@ -99,6 +99,17 @@ impl Grid {
 	/// A dock rides the bottom edge even between whole rows, so its blocks
 	/// and the scrollbar may need a draw without a terminal resize.
 	pub fn fit_viewport(&mut self, ui: &Document) -> Fit {
+		self.viewport(ui, false)
+	}
+
+	/// Follow the input row without resizing the terminal during a keyboard
+	/// transition.
+	pub fn fit_keyboard(&mut self, ui: &Document) -> Fit {
+		self.viewport(ui, true)
+	}
+
+	fn viewport(&mut self, ui: &Document, keyboard: bool) -> Fit {
+		let changed = std::mem::replace(&mut self.sizing.keyboard, keyboard) != keyboard;
 		let Some(size) = self.sizing.size else {
 			return Fit::default();
 		};
@@ -110,7 +121,9 @@ impl Grid {
 				.docked
 				.is_some_and(|d| d.moved(self.docked_for(ui, ui.box_size(self.dock.el).h)))
 		};
-		let draw = (!self.surfaces.blocks.is_empty() && (grown || redocked()))
+		let draw = changed
+			|| (keyboard && grown)
+			|| (!self.surfaces.blocks.is_empty() && (grown || redocked()))
 			|| (grown && ui.has_class(self.track.bar, "has"));
 		Fit { resize: None, draw }
 	}

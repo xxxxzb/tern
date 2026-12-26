@@ -185,6 +185,19 @@ impl Grid {
 		let reserved = if seated { 0.0 } else { dock };
 		self.view.view_h = (floor - f64::from(reserved)).max(row_h);
 		let back = i64::try_from(offset).unwrap_or(0);
+		if self.sizing.keyboard && has_box && dock == 0.0 {
+			let h = f64::from(ui.box_size(self.root).h - 2. * self.options.padding.y);
+			self.view.view_h = floor.min(h).max(row_h);
+			if offset == 0 && self.view.pos.follow && !self.view.layout.segmented() {
+				self.view.scroll =
+					self
+						.view
+						.layout
+						.tail(self.view.view_h, Some(0), Some(self.view.cursor_at));
+				self.layout_blocks(ui, term.screen());
+				return;
+			}
+		}
 		if !self.view.layout.segmented() && !self.view.pixels {
 			self.view.pos = Pos { lead: 0, px: 0.0, follow: offset == 0 };
 			self.view.scroll = self.view.layout.y(-back);
