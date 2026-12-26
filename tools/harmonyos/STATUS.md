@@ -1,5 +1,25 @@
 # HarmonyOS port verification
 
+## Tailscale over 5G, 2026-12-26
+
+**5G terminal passed after retries.** The phone reported 5G NR and had
+no Wi-Fi address. Both cold starts timed out. On the longer error page
+we had to scroll to reach **Retry**. The Mac recorded a public IPv6
+source for the first successful login and Tern's relay for the second.
+Both logins opened the same disposable shell. Each time, a new line
+from the Mac appeared on the phone. We typed digits and Return on the
+phone, then verified that the result appeared once on each device.
+
+**Tailscale did not pass with the Android client in a container.** The
+Mac received a TSMP reply from the Android node. Native Tern tried the
+Mac's saved Tailscale address on UDP port 8376. Neither peer byte counter
+grew during the login attempts or terminal exchange. The Mac saw no
+Tern login from that peer.
+
+Repeat the [5G check](README.md#test-tern-over-tailscale-and-5g) with a
+VPN that routes native HarmonyOS apps into the same tailnet. Keep the
+existing pairing if it still lists the Mac's current Tailscale address.
+
 ## Phone experience update, 2026-12-26
 
 The following checks used a HarmonyOS 7 phone and an unmodified Mac Tern host.

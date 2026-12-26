@@ -136,6 +136,36 @@ Mac changes addresses and the saved routes fail, generate a new code.
 The phone still needs a route to the Mac. See the [device results](STATUS.md)
 for which steps were tested together.
 
+### Test Tern over Tailscale and 5G
+
+Keep the Mac online with Tern remote access enabled. Make sure the
+`tailscale` and `tern` commands work on the Mac. The saved pairing must
+include the Mac's tailnet address. The phone needs a VPN route available
+to **native HarmonyOS apps**. An Android client in a container can answer
+Tailscale probes even when native Tern connects over public IPv6.
+
+1. Connect one phone via USB. Turn off Wi-Fi on the phone and check for 5G.
+   Use the phone's tailnet IPv4 address in place of the example below.
+2. Start the check on the Mac. Wait for `Baseline ready`, then reopen Tern
+   on the phone or retry the saved host to establish a new connection.
+   The default timeout is 60 seconds. Set `TERN_TAILNET_TIMEOUT` in seconds
+   to change it.
+
+   ```sh
+   TERN_TAILNET_PEER=100.100.100.12 just tern-harmonyos test-5g
+   ```
+
+3. Check the terminal separately. Open a disposable Mac session, confirm a
+   new line appears on the phone, type a different marker on the phone
+   and verify the Mac receives it once. Close the test session afterwards.
+
+The check requires 5G NR, a mobile data address, no Wi-Fi address and a
+running Tern process. Both Tailscale byte counters must increase. The Mac
+must see a new Tern login from the selected peer's tailnet IPv4 or IPv6
+address. A Tern relay login or a public IPv6 login cannot pass. Tailscale
+can use either a direct connection or its own relay. The check leaves the
+VPN, Wi-Fi, device permissions and saved hosts unchanged.
+
 ## Follow a frame and a login
 
 1. [EntryAbility](project/entry/src/main/ets/entryability/EntryAbility.ets)

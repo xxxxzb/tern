@@ -45,11 +45,17 @@ case "$action" in
         echo "Host ready. Connect a device for initial signing or installation."
         exit 0 ;;
     check) exec cargo check "${rust[@]}" ;;
+    test-5g)
+        for tool in bun tern tailscale; do
+            command -v "$tool" >/dev/null || fail "Missing $tool"
+        done
+        device
+        exec bun tools/harmonyos/tailnet.ts "${hdc_args[1]}" ;;
     logs)
         device
         exec hdc "${hdc_args[@]}" shell hilog -T Tern,Picker,Notifications ;;
     build|sign|install) ;;
-    *) fail "Use doctor, check, build, sign, install, pair or logs." ;;
+    *) fail "Use doctor, check, build, sign, install, pair, test-5g or logs." ;;
 esac
 
 if [[ $action != build && ! -f "$HOME/.ohos/tern/signing.json" ]]; then
