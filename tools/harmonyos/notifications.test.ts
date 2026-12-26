@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'bun:test';
+import { beforeEach, expect, mock, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { deliverHarmony } from './push-gateway';
 import { isPushRoute, pushId } from './project/entry/src/main/ets/pushRoute';
@@ -27,7 +27,10 @@ const provider = { bundle: device.bundle, projectId: '123', clientId: '456', cat
 const notice = { id: route, kind: 'needs-you' as const, ttl_s: 1800, sealed: 'sensitive' };
 let enabled = false;
 let permission = true;
-let receive: (message: { data: string }) => void;
+let permissionRequests = 0;
+let agentReady: Promise<void> | undefined;
+const published: string[] = [];
+let receive: ((message: { data: string }) => void) | undefined;
 let rotate: (token: string) => void;
 let getToken = async () => 'initial';
 const tokens: (string | undefined)[] = [];
@@ -46,15 +49,25 @@ mock.module('@kit.PushKit', () => ({ pushService: {
 } }));
 mock.module('@kit.AbilityKit', () => ({ wantAgent: {
   OperationType: { START_ABILITY: 1 }, WantAgentFlags: { CONSTANT_FLAG: 1 },
-  getWantAgent: async (options: any) => options.wants[0],
+  getWantAgent: async (options: any) => {
+    await agentReady;
+    return options.wants[0];
+  },
 } }));
 mock.module('@kit.PerformanceAnalysisKit', () => ({ hilog: { warn: () => {}, error: () => {} } }));
 mock.module('@kit.BasicServicesKit', () => ({ deviceInfo: { sdkApiVersion: 26 } }));
 mock.module('@kit.NotificationKit', () => ({ notificationManager: {
   isNotificationEnabled: async () => permission,
+  requestEnableNotification: async () => {
+    permissionRequests++;
+    throw new Error('denied');
+  },
   SlotType: { SERVICE_INFORMATION: 'service', CONTENT_INFORMATION: 'content' },
   ContentType: { NOTIFICATION_CONTENT_BASIC_TEXT: 1 },
-  publish: async (n: any) => alerts.set(n.label, n),
+  publish: async (n: any) => {
+    published.push(n.label);
+    alerts.set(n.label, n);
+  },
   cancel: async (id: number, label?: string) => label ? alerts.delete(label) : removed.push(id),
 } }));
 mock.module('@kit.LiveViewKit', () => ({ liveViewManager: {
@@ -84,6 +97,16 @@ const api = await import(ets + '/notifications.ets');
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 const run = (op: string, args: string[]) => api.notification(context, op, args);
 
+beforeEach(() => {
+  enabled = false;
+  permission = true;
+  permissionRequests = 0;
+  receive = undefined;
+  alerts.clear();
+  tokens.length = 0;
+  published.length = 0;
+});
+
 test('session groups keep independent tap routes, mute turns and remove the resolved request', async () => {
   run('notify', ['1234567812345678', 'pane:1', 'approval', '', 'private', '0', 'shared']);
   run('notify', ['1234567812345679', 'pane:2', 'done', '', '', '1', 'shared']);
@@ -100,6 +123,57 @@ test('session groups keep independent tap routes, mute turns and remove the reso
   run('notifyRemove', [urgent.label, 'pane:1']);
   await settle();
   expect([...alerts.keys()]).toEqual([done.label]);
+});
+
+test('denial skips local delivery but still allows removal and later delivery without another prompt', async () => {
+  const old = 'ab00000000000001';
+  const next = 'ab00000000000002';
+  run('notify', [old, 'pane:1', 'approval', '', '', '0', 'session']);
+  await settle();
+  expect(alerts.has(old)).toBe(true);
+  permission = false;
+  run('notifyPermission', []);
+  run('notify', [next, 'pane:2', 'approval', '', '', '0', 'session']);
+  run('notifyRemove', [old, 'pane:1']);
+  await settle();
+  expect(alerts.size).toBe(0);
+  permission = true;
+  run('notify', [next, 'pane:2', 'done', '', '', '1', 'session']);
+  await settle();
+  expect(alerts.get(next).notificationFlags.soundEnabled).toBe(2);
+  expect(permissionRequests).toBe(1);
+});
+
+test('a Mac resolution or replacement during WantAgent creation never sounds the obsolete request', async () => {
+  const first = 'cd00000000000001';
+  const second = 'cd00000000000002';
+  const deferred = Promise.withResolvers<void>();
+  agentReady = deferred.promise;
+  run('notify', [first, 'pane:1', 'approval', '', '', '0', 'session']);
+  run('notify', [second, 'pane:2', 'approval', '', '', '0', 'session']);
+  await settle();
+  run('notifyRemove', [first, 'pane:1']);
+  run('notify', [second, 'pane:2', 'done', '', '', '1', 'session']);
+  deferred.resolve();
+  agentReady = undefined;
+  await settle();
+  expect(published).toEqual([second]);
+  expect(alerts.get(second).notificationFlags.soundEnabled).toBe(2);
+});
+
+test('a local notification retains the exact cold-start route without a push service', async () => {
+  const label = 'ef00000000000001';
+  const target = 'pane:ohos:{"host":18446744073709551615,"window":2,"space":3,"key":4,"tab":5,"pane":42}';
+  api.startNotifications({ context });
+  run('notify', [label, target, 'approval', '', '', '0', 'session']);
+  await settle();
+  const want = alerts.get(label).wantAgent;
+  api.stopNotifications();
+  api.startNotifications({ context });
+  expect(api.notificationClick(want, launch)).toBe(target);
+  expect(api.notificationClick(want, {})).toBeUndefined();
+  expect(tokens).toEqual([]);
+  api.stopNotifications();
 });
 
 test('local live view checks permission, follows a new task and ends even with a pending update', async () => {
@@ -181,10 +255,10 @@ test('gateway routes anonymous alerts, foreground receives without clicking, and
   expect(api.notificationClick(want, launch)).toBe(route);
   expect(api.notificationClick(want, {})).toBeUndefined();
   expect(api.notificationClick({ parameters: { ternPushId: 'plugin:secret:action' } }, launch)).toBeUndefined();
-  receive({ data: JSON.stringify(urgent.body.payload) });
+  receive!({ data: JSON.stringify(urgent.body.payload) });
   expect(removed).toEqual([]);
   run('notifyGrants', [grant]);
-  receive({ data: JSON.stringify(urgent.body.payload) });
+  receive!({ data: JSON.stringify(urgent.body.payload) });
   run('notifyRemove', ['1234567890abcdef', route]);
   await settle();
   expect(removed).toEqual([alert.notifyId, alert.notifyId]);

@@ -12,6 +12,7 @@ export function startNotifications(ability: UIAbility): void {
 }
 
 export function stopNotifications(): void {
+  queued.clear();
   stopPush();
   stopLiveView();
 }
@@ -19,6 +20,8 @@ export function stopNotifications(): void {
 const clickAction = 'notification.open.';
 const flagClosed = 2; // NotificationFlagStatus.TYPE_CLOSE
 let pending: Promise<void> = Promise.resolve();
+// Invalidate a queued alert as soon as its pane is resolved or updated, even during an await.
+const queued = new Map<string, string[]>();
 
 export function notificationClick(want: Want, launch: AbilityConstant.LaunchParam): string | undefined {
   if (launch.launchReasonMessage !== 'ReasonMessage_Notification') {
@@ -76,7 +79,13 @@ async function perform(context: common.UIAbilityContext, op: string, args: strin
       return;
     }
 
+    if (queued.get(label) !== args || !await notificationManager.isNotificationEnabled()) {
+      return;
+    }
     const agent = await open(context, label, id, args[1]);
+    if (queued.get(label) !== args) {
+      return;
+    }
 
     const subtitle = args[3];
     const body = args[4];
@@ -115,6 +124,10 @@ async function perform(context: common.UIAbilityContext, op: string, args: strin
       return;
     }
     hilog.error(0x0000, 'Notifications', '%{public}s failed (%{public}d)', op, code);
+  } finally {
+    if (op === 'notify' && queued.get(args[0]) === args) {
+      queued.delete(args[0]);
+    }
   }
 }
 
@@ -131,6 +144,11 @@ export function notification(context: common.UIAbilityContext, op: string, args:
   if (op !== 'notify' && op !== 'notifyRemove' && op !== 'notifyPermission' && op !== 'notifyRegister') {
     hilog.error(0x0000, 'Notifications', 'Unknown notification operation');
     return;
+  }
+  if (op === 'notify') {
+    queued.set(args[0], args);
+  } else if (op === 'notifyRemove') {
+    queued.delete(args[0]);
   }
   pending = pending.then(() => perform(context, op, args));
 }
