@@ -1,5 +1,54 @@
 # HarmonyOS port verification
 
+## HarmonyOS 7 feature review, 2026-12-26
+
+The default HAP runs on 26.0.0 and targets 26.0.1. It requests Internet
+access, network state and vibration. The table distinguishes the default
+app from features that require a different profile or an external service.
+
+| Area | What the default app does | Evidence and limits |
+| --- | --- | --- |
+| Session recovery | Restores the last remote pane. [EntryStage](project/entry/src/main/ets/EntryStage.ets) requests a system restart after a JS or native crash. Recovery ignores the original share, scanner, notification and shortcut requests. | Verified the stage in the HAP and simulated recovery launches. The earlier device check covered ordinary relaunch. No crash was induced. |
+| Images and paste | Accepts one shared image for a chat the user chooses. The system Paste button grants access for a single action. | Tested image cache expiry, cancellation and duplicate actions on the host. Paste passed on the phone earlier. The system share panel still needs a phone check. |
+| Keyboard and focus | Follows docked keyboard animation, reads focus reasons on 26.0.1 and falls back to window events on 26.0.0. Handles F13–F20 and keeps shortcut repeats out of Chinese composition. | Tested key release order and composition transitions. The system IME still owns text input. A physical keyboard and split screen remain untested. |
+| Memory and scrolling | Releases hidden views under memory pressure and briefly requests a higher VSync rate during fast scrolling. | Simulated pressure and checked the frame request timeout. Actual refresh rates and energy savings are unknown. |
+| Touch feedback | A long press and a copy each request one effect. Moving selection handles across rows stays quiet. Opening the attachment picker no longer vibrates. | Tests cover selection and duplicate copy feedback. Copy feedback acknowledges the request. The system gives no clipboard write receipt. |
+| Accessibility | The [XComponent provider](../../lib/platform/src/ohos/a11y/) exposes the shared semantic tree. The Rust surface has no nested ArkUI tree to export. | Host tests cover semantics. Spoken labels and actions need a screen reader on the phone. |
+| Launcher and task card | Four launcher shortcuts open approvals, a terminal, an agent or pairing. The card offers pairing before setup and approvals afterwards. Refresh drops cached counts after 30 minutes. Reconnecting panes wait for fresh data. | Checked shortcut targets in the HAP, card expiry and routing on the host, and card layouts in DevEco Previewer. No home screen changes were made. |
+| Local notifications | Groups alerts by session. Updates and cancellations invalidate pending alerts. Denied notifications stay silent. | Simulated denial, replacement, cancellation and tap targets. Delivery in the system notification panel remains unverified. |
+
+**Optional integrations.** [Build switches and prerequisites](README.md#phone-interactions)
+cover Float View and the floating ball. The optional HAP declares both
+permissions. Simulated callbacks covered minimizing, updating, closing and
+falling back to the window alone. The current debug profile cannot install
+the Float View variant. **Watch in corner** works inside Tern.
+[Push Kit and Live View](README.md#notification-services) passed simulated
+callbacks only. Delivery after the process exits needs an operator's
+gateway and Push Kit setup. Live View needs an approved event type.
+
+**Card preview.** DevEco Previewer rendered the widget bytecode and
+resources from the signed HAP in light and dark modes. Both initial frames
+matched the project preview. A temporary project copy supplied simulated
+online, partial, offline and unpaired states. Checked Chinese in both
+themes and English in light mode. The preview did not exercise launcher
+taps or the system's refresh schedule.
+
+**Checks on the Mac.** Cargo checked the macOS library and both the
+packaged and default OHOS feature sets. Nextest passed 296 platform
+tests, 165 selected UI and terminal tests, and 201 selected Tern tests.
+Bun passed 49 service and network tests. The isolated Mac shell returned
+the expected output. All 34 headless phone and tablet images matched the
+previous light and dark screenshots byte for byte. The framework boundary
+check found no dependency violations. The build still reports unused code
+and a macOS linker warning about the size of `__eh_frame`.
+
+**Packages.** The unsigned and signed ARM64 HAPs passed archive checks.
+All 31 imports from the bridge resolved to Rust exports. The SDK verified
+the signature. Both packages contained byte-identical Rust libraries
+and widget bytecode. The certificate chain and profile matched the
+previous installation. The phone went to sleep before the update.
+The device results below apply to earlier builds.
+
 ## Tailscale over 5G, 2026-12-26
 
 **5G terminal passed after retries.** The phone reported 5G NR and had

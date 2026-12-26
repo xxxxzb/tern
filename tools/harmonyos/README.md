@@ -27,16 +27,21 @@ just tern-harmonyos         # build target/harmonyos/Tern-unsigned.hap
 the app. The script checks the archive, both ARM64 libraries, and the
 bridge's OHOS imports against Rust exports.
 
-The home screen card shows task counts and the last update time. Tap a
-count to open the inbox, or use the shortcuts for a recent chat, a terminal,
-or pairing. The card stores no host names, pane IDs, or message text.
-
 ## Phone interactions
 
 On launch, Tern restores the last remote pane. A notification targets its own
 pane instead. A missing target opens the session list. The location file stores
 numeric IDs and hashes of the host, window and workspace keys. Long-press the
 launcher icon to scan a pairing code or find an approval, terminal or agent.
+If HarmonyOS [restarts Tern after a crash](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-app-ability-apprecovery/),
+the app uses that same saved location and ignores the original launch action.
+It won't reopen the scanner, attach the image again or follow an old alert.
+
+The home screen card shows task counts and the last update time. Tap the
+counts for the inbox. The bottom row opens a recent agent, a terminal or
+a pending approval. Before pairing, the last shortcut opens the scanner.
+Approvals still require confirmation in Tern. On refresh, the card hides
+counts older than 30 minutes. It stores no host names, pane IDs or messages.
 
 Share one picture from another app and choose a connected chat. Sending is
 still a separate action. Tern checks the format and limits the input to 16 MiB,
@@ -52,11 +57,18 @@ The view shows the task state and timestamp. Tap to return or use the system
 close button to stop it. HDC rejected the declaration with the tested debug
 profile, so the ordinary debug HAP omits it.
 
+If the profile also permits `ohos.permission.USE_FLOAT_BALL`, run
+`TERN_OHOS_FLOAT_BALL=1 just tern-harmonyos build`. This enables Float
+View too. Minimizing the view shows a [floating ball](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-floatingball/)
+with Tern's name and task state. The window can still open on its own
+if the device lacks ball support or the permission check fails.
+
 ## Notification services
 
-Local alerts work while Tern is running with notification permission. The
-default build sends no device token to a gateway. These optional integrations
-require separate setup.
+Local alerts work while Tern is running with notification permission.
+Tern skips denied alerts and drops queued alerts when a newer update or
+cancellation supersedes them. The default build sends no device token to
+a gateway. These optional integrations require separate setup.
 
 - **Push Kit** requires a provisioned app and an operator of the existing push
   service. Integrate [deliverHarmony](push-gateway.ts) after verifying the
