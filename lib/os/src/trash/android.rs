@@ -18,7 +18,10 @@ pub fn trash(paths: &[PathBuf]) -> Vec<io::Result<Trashed>> {
 			.map(|_| {
 				Err(io::Error::new(
 					io::ErrorKind::Unsupported,
+					#[cfg(target_os = "android")]
 					stencil_i18n::tr!("trash.android_unsupported").into_owned(),
+					#[cfg(target_env = "ohos")]
+					io::ErrorKind::Unsupported.to_string(),
 				))
 			})
 			.collect()

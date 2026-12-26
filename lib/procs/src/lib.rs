@@ -275,7 +275,7 @@ pub struct Snapshot {
 	pub took:   Duration,
 }
 
-#[cfg(all(test, desktop, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, desktop, any(linux_desktop, target_os = "macos")))]
 mod identity_tests {
 	use std::process::Command;
 

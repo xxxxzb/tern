@@ -45,7 +45,7 @@ tree-sitter-typescript.workspace = true
 tree-sitter-yaml.workspace = true
 ureq.workspace = true
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android", target_env = "ohos")))'.dependencies]
 tree-sitter = { workspace = true, features = ["wasm"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

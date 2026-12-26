@@ -222,7 +222,7 @@ mod tests {
 		snapshot.procs.iter().find(|p| p.pid == pid)
 	}
 
-	#[cfg(any(target_os = "linux", target_os = "macos"))]
+	#[cfg(any(linux_desktop, target_os = "macos"))]
 	#[test]
 	fn a_birth_read_in_another_second_than_the_table_says_stays_unknown() {
 		use std::process::{Command, Stdio};
@@ -263,7 +263,7 @@ mod tests {
 		assert_eq!(proc.name, "sleep");
 		assert_eq!(proc.cpu, 0.0);
 		assert!(proc.started > 0);
-		if cfg!(any(target_os = "linux", target_os = "macos")) {
+		if cfg!(any(linux_desktop, target_os = "macos")) {
 			assert_eq!(
 				Some(proc.born),
 				stencil_os::process::birth(pid),

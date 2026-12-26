@@ -17,7 +17,7 @@ serde.workspace = true
 [build-dependencies]
 stencil-cfg.workspace = true
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android", target_env = "ohos")))'.dependencies]
 parking_lot.workspace = true
 # `user::Account`: process owners' names.
 stencil-os.workspace = true
@@ -26,7 +26,7 @@ sysinfo.workspace = true
 tracing.workspace = true
 
 # Optional NVIDIA driver counters.
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 libloading.workspace = true
 
 # Per-process GPU time and device utilization (IOAccelerator registry entries),
@@ -46,7 +46,7 @@ windows-sys.workspace = true
 flume.workspace = true
 
 # Sysfs fixtures for the NVIDIA reader.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dev-dependencies]
 tempfile.workspace = true
 
 [lints]

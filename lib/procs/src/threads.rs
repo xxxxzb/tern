@@ -6,16 +6,16 @@ use std::collections::HashMap;
 pub struct Threads {
 	counts: HashMap<u32, u32>,
 	/// Path and file buffer for `/proc` reads.
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	buf:    String,
 }
 
 impl Threads {
 	pub fn new() -> Self {
 		Self {
-			counts: HashMap::new(),
-			#[cfg(target_os = "linux")]
-			buf: String::new(),
+			counts:                    HashMap::new(),
+			#[cfg(linux_desktop)]
+			buf:                       String::new(),
 		}
 	}
 
@@ -50,7 +50,7 @@ impl Threads {
 	}
 
 	/// Reads the thread counts of `pids` (field 20 of `/proc/<pid>/stat`).
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	pub fn refresh(&mut self, pids: impl Iterator<Item = u32>) {
 		self.counts.clear();
 		for pid in pids {
@@ -91,14 +91,14 @@ impl Threads {
 	}
 
 	/// No thread counts on other systems.
-	#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+	#[cfg(not(desktop))]
 	pub fn refresh(&mut self, _pids: impl Iterator<Item = u32>) {
 		self.counts.clear();
 	}
 }
 
 /// Field 20 (`num_threads`) of `/proc/<pid>/stat`, read through `buf`.
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 fn stat_threads(buf: &mut String, pid: u32) -> Option<u32> {
 	use std::{fmt::Write, io::Read};
 

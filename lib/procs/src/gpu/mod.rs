@@ -4,22 +4,22 @@
 use std::collections::HashMap;
 
 // Pure parsing, so its tests run on every host.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(linux_desktop, test))]
 mod fdinfo;
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 mod none;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 pub use linux::Gpu;
 #[cfg(target_os = "macos")]
 pub use mac::Gpu;
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 pub use none::Gpu;
 #[cfg(windows)]
 pub use windows::Gpu;

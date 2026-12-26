@@ -167,11 +167,11 @@ pub fn displays(session: Option<&SessionEnv>) -> Result<Vec<Display>, Failure> {
 			crate::synthetic::displays()
 		});
 	}
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	{
 		crate::linux::displays(session)
 	}
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(not(linux_desktop))]
 	{
 		let _ = session;
 		platform::displays()
@@ -199,11 +199,11 @@ pub fn open(
 		}
 		return Ok(crate::synthetic::open(display, sink));
 	}
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	{
 		crate::linux::open(display, session, sink)
 	}
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(not(linux_desktop))]
 	{
 		let _ = session;
 		platform::open(display, sink)
@@ -239,7 +239,7 @@ use crate::mac as platform;
 use crate::win as platform;
 
 /// Hosts without a capture backend.
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(desktop))]
 mod platform {
 	use super::{Display, Failure, FailureKind, Sink, Source};
 
