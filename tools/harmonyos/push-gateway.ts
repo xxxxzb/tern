@@ -5,8 +5,15 @@ interface Provider {
   clientId: string;
   bundle: string;
   category: string;
+  language?: 'en' | 'zh-Hans' | 'zh-Hant';
   testMessage?: boolean;
 }
+
+const messages = {
+  en: { 'needs-you': 'Waiting for you', failed: 'Turn failed', finished: 'Turn finished' },
+  'zh-Hans': { 'needs-you': '任务正在等待你处理', failed: '本轮任务失败', finished: '本轮任务已完成' },
+  'zh-Hant': { 'needs-you': '任務正在等待你處理', failed: '本輪任務失敗', finished: '本輪任務已完成' },
+};
 
 interface Device {
   platform: string;
@@ -36,8 +43,9 @@ export async function deliverHarmony(
       !Number.isSafeInteger(notice.ttl_s) || notice.ttl_s <= 0) {
     return 400;
   }
-  const revoke = notice.kind === 'clear';
-  const urgent = notice.kind === 'needs-you';
+  const { kind } = notice;
+  const revoke = kind === 'clear';
+  const urgent = kind === 'needs-you';
   const token = [device.alert_token];
   const notifyId = pushId(notice.id);
   const path = revoke ? `v1/${provider.clientId}/messages:revoke` : `v3/${provider.projectId}/messages:send`;
@@ -46,7 +54,7 @@ export async function deliverHarmony(
       notification: {
         category: provider.category,
         title: 'Tern',
-        body: urgent ? 'Waiting for you' : notice.kind === 'failed' ? 'Turn failed' : 'Turn finished',
+        body: messages[provider.language ?? 'en'][kind],
         notifyId,
         foregroundShow: false,
         notificationFlags: { isSoundEnabled: urgent, isVibrationEnabled: urgent },

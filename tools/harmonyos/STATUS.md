@@ -15,29 +15,38 @@ app from features that require a different profile or an external service.
 | Touch feedback | A long press and a copy each request one effect. Moving selection handles across rows stays quiet. Opening the attachment picker no longer vibrates. | Tests cover selection and duplicate copy feedback. Copy feedback acknowledges the request. The system gives no clipboard write receipt. |
 | Accessibility | The [XComponent provider](../../lib/platform/src/ohos/a11y/) exposes the shared semantic tree. The Rust surface has no nested ArkUI tree to export. | Host tests cover semantics. Spoken labels and actions need a screen reader on the phone. |
 | Launcher and task card | Four launcher shortcuts open approvals, a terminal, an agent or pairing. The card offers pairing before setup and approvals afterwards. Refresh drops cached counts after 30 minutes. Reconnecting panes wait for fresh data. | Checked shortcut targets in the HAP, card expiry and routing on the host, and card layouts in DevEco Previewer. No home screen changes were made. |
-| Local notifications | Groups alerts by session. Updates and cancellations invalidate pending alerts. Denied notifications stay silent. | Simulated denial, replacement, cancellation and tap targets. Delivery in the system notification panel remains unverified. |
+| Local notifications | Groups alerts by session. Updates and cancellations invalidate pending alerts. Denied notifications stay silent. | Saw a local banner on the phone. Tested denial, replacement, cancellation and tap targets on the host. |
 
-**Float View and floating ball.** The phone granted Float View access
-after a replacement install with both ACLs. Minimizing showed the system
-ball. Tapping the ball expanded the window. A disposable shell sent test
-states over OSC 7501. The phone displayed running, waiting for input and
-finished, and showed a local notification banner. These checks used
-controlled terminal events. **Watch in corner** is a separate in-app view.
+**Signing and pairing.** Push Kit returned `1000900010` with an unlinked
+CLI profile. DevEco issued a temporary profile with the registered app
+identifier, Push Kit base service and both floating permissions. The HAP
+passed SDK verification. HDC refused to update the unlinked installation
+with error `9568332` because the app identity changed. With the owner's
+permission, we uninstalled Tern, installed the linked HAP and paired the
+phone with the Mac again. The temporary profile needs renewal.
 
-**Push Kit and Live View.** A CLI profile without a registered application
-link returned Push Kit error `1000900010`. DevEco then issued a temporary
-profile with both floating ACLs, the registered app identifier and Push Kit
-base service. The [private gateway](README.md#private-push-kit-gateway-on-the-mac)
-ran on the Mac. Its phone endpoint rejected requests from a different
-source and its loopback endpoint rejected device registration. The signed
-HAP passed SDK verification. HDC rejected an update from the unlinked
-installation with `9568332` (inconsistent signature). The old installation
-remained paired. Token registration, delivery after exit, opening an
-actual pushed notification and the latest Float View return action
-remain unverified on this phone.
+**Float View and floating ball.** A disposable shell sent controlled task
+events over OSC 7501. The window showed the running task. After we minimized
+it, the system ball showed that the task needed input. Tapping the ball
+expanded the window with the same state. When the task finished, tapping
+the window returned to its pane and dismissed the overlay.
+**Watch in corner** is a separate in-app view.
 
-The Live View debugging application is under review. Tests used simulated
-kit callbacks. The phone build leaves the event type unset pending approval.
+**Push Kit after exit.** The phone registered with the Mac's
+[private gateway](README.md#private-push-kit-gateway-on-the-mac).
+The TLS endpoint rejected a different source. The loopback endpoint
+rejected device registration. In each of two trials we swiped Tern away
+from recent apps and confirmed that its process had exited. We then sent
+an OSC 7501 event in a test shell. The unmodified Mac host forwarded the
+event through the gateway to Huawei. Both test messages appeared under
+**更多通知** on the phone. Tapping the first alert opened the pane that
+needed input. In the second trial, we left pane B open before exit.
+Tapping **本轮任务已完成** started Tern and opened pane A, which had
+finished. These trials used `testMessage: true` with the Mac awake and online.
+
+**Live View.** Huawei acknowledged the debugging application. Approval and
+test device registration are pending. Tests used simulated kit callbacks.
+The installed HAP leaves the event type unset.
 
 **Combined build checks.** macOS and packaged OHOS library checks passed.
 Nextest passed 138 selected Tern tests including private grant renewal,
@@ -89,7 +98,8 @@ Tern login from that peer.
 Mac login from the phone's tailnet address and increased bytes in both
 directions. A new line sent from the Mac appeared on the phone. Input
 from the phone produced exactly one matching result on the Mac. The
-network check passed again after a debug signing change.
+network check and bidirectional terminal input passed again after the
+switch to the linked Push Kit profile.
 
 ## Phone experience update, 2026-12-26
 
@@ -115,7 +125,7 @@ for `ohos.permission.FLOAT_VIEW`, before any runtime prompt. The later
 profile and device results are recorded above.
 
 Device tests still needed include the actual launcher icon and home-screen
-card, receipt from the system share panel, notification delivery and tap,
+card, receipt from the system share panel, tapping a local notification,
 physical keyboard shortcuts, low-memory events, haptics and frame pacing.
 The scoped UI dump only exposed the XComponent container. Test spoken
 labels, editing and actions with the screen reader enabled. No device

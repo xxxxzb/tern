@@ -57,11 +57,12 @@ export function startGateway(directory: string, defaultPort = localPort) {
   }
 
   const {
-    clientId, origin, category = 'WORK', testMessage = false, port, privateTailnet = false, deviceIp,
+    clientId, origin, category = 'WORK', language = 'en', testMessage = false, port, privateTailnet = false, deviceIp,
   } = readJson(join(directory, 'config.json'));
   if (typeof clientId !== 'string' || !/^\d+$/.test(clientId) ||
       typeof origin !== 'string' || !/^https:\/\/[^/?#@\\\s]+\/?$/.test(origin) || !URL.canParse(origin) ||
       typeof category !== 'string' || !category.trim() ||
+      (language !== 'en' && language !== 'zh-Hans' && language !== 'zh-Hant') ||
       typeof testMessage !== 'boolean' || typeof privateTailnet !== 'boolean' ||
       (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535))) {
     throw new Error('Invalid Push Kit configuration');
@@ -84,8 +85,8 @@ export function startGateway(directory: string, defaultPort = localPort) {
     if (settings.success) proxy = localHttpsProxy(settings.stdout.toString());
   }
   const send = authorizedSender(account, proxy);
-  const provider = {
-    projectId: account.project_id as string, clientId, category, testMessage, bundle: 'io.github.xxxxzb.tern',
+  const provider: Parameters<typeof createHandler>[1] = {
+    projectId: account.project_id as string, clientId, category, language, testMessage, bundle: 'io.github.xxxxzb.tern',
   };
   const path = join(directory, 'push.sqlite');
   closeSync(privateFile(path, constants.O_RDWR | constants.O_CREAT));

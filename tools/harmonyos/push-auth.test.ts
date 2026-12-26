@@ -19,7 +19,7 @@ test('only follows an enabled loopback HTTPS proxy for the Huawei request', asyn
   const settings = '  HTTPSEnable : 1\n  HTTPSPort : 8001\n  HTTPSProxy : 127.0.0.1\n';
   const http = spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
   await authorizedSender(account, localHttpsProxy(settings))(send, headers, '{}');
-  expect(http.mock.calls[0][1]?.proxy).toBe('http://127.0.0.1:8001');
+  expect(http.mock.calls[0][1]).toHaveProperty('proxy', 'http://127.0.0.1:8001');
   for (const invalid of [
     settings.replace('Enable : 1', 'Enable : 0'), settings.replace('8001', '65536'),
     settings.replace('127.0.0.1', '127.0.0.1.example.com'), settings.replaceAll('HTTPS', 'HTTP'),

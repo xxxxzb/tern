@@ -39,7 +39,7 @@ function post(url: URL, path: string, body: unknown, headers: Record<string, str
 afterEach(() => mock.restore());
 
 test('registers over loopback, persists a grant and signs send and revoke for the configured Huawei IDs', async () => {
-  using files = fixture({ category: 'TEST', testMessage: true, projectId: '999', bundle: 'other' });
+  using files = fixture({ category: 'TEST', language: 'zh-Hans', testMessage: true, projectId: '999', bundle: 'other' });
   const huawei = spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ code: '80000000' }))
     .mockResolvedValueOnce(Response.json({ code: '80000000' }))
@@ -75,6 +75,7 @@ test('registers over loopback, persists a grant and signs send and revoke for th
   const message = JSON.parse(String(sent?.body));
   expect(message.target.token).toEqual(['local-token']);
   expect(message.payload.notification.category).toBe('TEST');
+  expect(message.payload.notification.body).toBe('本轮任务已完成');
   expect(JSON.parse(String(cleared?.body))).toEqual({
     token: ['local-token'], notifyId: message.payload.notification.notifyId,
   });
@@ -133,7 +134,7 @@ test('rejects invalid configuration or credentials before opening a listener', (
   for (const fields of [
     { origin: 'http://push.invalid' }, { origin: 'https://user@push.invalid' }, { origin: 'https://push.invalid/v1' },
     { origin: 'https://push.invalid?x' }, { origin: 'https://push.invalid#x' }, { origin: 'https://:' },
-    { clientId: 987 }, { clientId: 'bad' }, { category: '' }, { testMessage: 'false' },
+    { clientId: 987 }, { clientId: 'bad' }, { category: '' }, { testMessage: 'false' }, { language: 'bad' },
     { port: 0 }, { port: 65536 }, { port: 1.5 }, { port: '18741' },
   ]) {
     files.write('config.json', { ...config, ...fields });
@@ -173,7 +174,7 @@ function loopbackListeners(peer?: string) {
   const bindings: string[] = [];
   spyOn(Bun, 'serve').mockImplementation(options => {
     bindings.push(`${options.hostname}:${options.port}`);
-    const listener = serve({ ...options, hostname: '127.0.0.1', port: 0 });
+    const listener = serve({ ...options, unix: undefined, hostname: '127.0.0.1', port: 0 });
     if (peer && options.tls) spyOn(listener, 'requestIP').mockReturnValue({ address: peer, family: 'IPv4', port: 54321 });
     urls.push(listener.url);
     return listener;

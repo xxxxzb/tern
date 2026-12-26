@@ -105,7 +105,9 @@ launcher tests on a device for every signing or provisioning change.
    as `service-account.json` and write `config.json` as shown below.
    Set both files to 0600. Use the app's OAuth client ID, the Mac and phone
    addresses from Tailscale and the applicable notification category.
-   Keep test messages enabled during development.
+   Keep test messages enabled during development. The optional `language`
+   selects generic alerts in English (`en`, the default), Simplified Chinese
+   (`zh-Hans`) or Traditional Chinese (`zh-Hant`).
 
 ```json
 {
@@ -114,6 +116,7 @@ launcher tests on a device for every signing or provisioning change.
   "deviceIp": "<phone Tailscale IPv4>",
   "clientId": "<app client ID>",
   "category": "WORK",
+  "language": "zh-Hans",
   "testMessage": true
 }
 ```
