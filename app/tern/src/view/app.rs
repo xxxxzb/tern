@@ -44,7 +44,7 @@ pub(crate) fn register_shaders() {
 	gpu_options = crate::gpu::options,
 	extensions = [
 		stencil_kit::chrome::Chrome,
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		super::clawdi::Commands,
 		#[cfg(native)]
 		stencil_webview::WebViews,

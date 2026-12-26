@@ -2,6 +2,52 @@ use super::*;
 
 #[test]
 #[cfg(native)]
+fn an_offline_restore_retries_once_even_if_the_network_returns_during_the_handshake() {
+	let timeout = ConnectError::Unreachable(remote::Unreachable {
+		ways:    Vec::new(),
+		timeout: Some(Duration::from_secs(10)),
+		why:     String::from("timed out"),
+	});
+	let mut restore = RestoreRetry::Dialing;
+	assert!(!restore.finished(Some(&timeout)));
+	assert!(!restore.network_changed(false));
+	assert!(restore.network_changed(true));
+	assert!(!restore.network_changed(true));
+
+	let mut restore = RestoreRetry::Dialing;
+	assert!(!restore.network_changed(true));
+	assert!(!restore.network_changed(true));
+	assert!(restore.finished(Some(&timeout)));
+	assert!(!restore.network_changed(true));
+
+	let mut restore = RestoreRetry::Dialing;
+	assert!(!restore.network_changed(true));
+	assert!(!restore.network_changed(false));
+	assert!(!restore.finished(Some(&timeout)));
+	assert!(restore.network_changed(true));
+}
+
+#[test]
+#[cfg(native)]
+fn a_network_change_never_retries_a_completed_login_or_a_credential_failure() {
+	for error in [
+		None,
+		Some(ConnectError::NoCredentials(String::from("locked"))),
+		Some(ConnectError::HostKeyMismatch {
+			authority: String::from("desk:8376"),
+			expected:  String::from("old"),
+			got:       String::from("new"),
+		}),
+	] {
+		let mut restore = RestoreRetry::Dialing;
+		assert!(!restore.network_changed(true));
+		assert!(!restore.finished(error.as_ref()));
+		assert!(!restore.network_changed(true));
+	}
+}
+
+#[test]
+#[cfg(native)]
 fn restoring_a_host_is_silent_but_an_explicit_connection_always_reports_failure() {
 	let mut s =
 		Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
@@ -28,6 +74,10 @@ fn restoring_a_host_is_silent_but_an_explicit_connection_always_reports_failure(
 		!s.out.toasts.is_empty()
 	};
 	let host = s.stage_host("me@desk").expect("a host");
+	#[cfg(target_env = "ohos")]
+	{
+		s.host_mut(host).expect("the host").restore_retry = RestoreRetry::Dialing;
+	}
 	assert!(!fail(&mut s, host, ConnectReason::Restore), "silent even with notices on");
 	assert!(fail(&mut s, host, ConnectReason::SwitchWindow));
 

@@ -128,7 +128,7 @@ pub fn build(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) 
 	if cfg!(any(target_os = "macos", windows)) {
 		global_hotkeys(doc, prefs, model);
 	}
-	if cfg!(any(target_os = "macos", target_os = "linux", windows)) {
+	if cfg!(desktop) {
 		quick_terminal(doc, prefs, model);
 	}
 	// Browsers give a page no way to turn the input method off.
@@ -461,7 +461,7 @@ fn quick_terminal(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMo
 	let styles = std::array::from_fn::<_, { QuickStyle::ALL.len() }, _>(|i| {
 		(QuickStyle::ALL[i], labels[i].as_ref())
 	});
-	let how = if cfg!(target_os = "linux") {
+	let how = if cfg!(linux_desktop) {
 		tr!("prefs.keyboard.quick_shortcut_linux")
 	} else {
 		tr!("prefs.keyboard.quick_shortcut")

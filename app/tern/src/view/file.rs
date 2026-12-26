@@ -734,7 +734,7 @@ impl LocalCopy {
 			));
 		}
 		let n = NEXT.fetch_add(1, Ordering::Relaxed);
-		let dir = std::env::temp_dir()
+		let dir = stencil_os::user::temp_dir()
 			.join(format!("tern-files-{}", std::process::id()))
 			.join(format!("{key}-{n}"));
 		std::fs::create_dir_all(&dir)?;

@@ -373,9 +373,9 @@ impl Look {
 			native_output: app.session.settings.command_lenses,
 			window_focused: app.session.window_focused,
 			phone: super::phone::on(app),
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			compact: super::quick::compact(app),
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			compact: false,
 			touch_client: super::phone::client(app),
 		}

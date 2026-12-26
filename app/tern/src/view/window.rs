@@ -29,7 +29,7 @@ use stencil_platform::{
 	AccelMods, Accelerator, Action, Backdrop, Chrome, EditCommand, Event, Host, Key, Material, Menu,
 	Role, Size, Submenu, SubmenuKind, WindowOptions,
 };
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use stencil_platform::{Display, Rect};
 use stencil_termview::Keyboard;
 use stencil_thread::Wake;
@@ -86,7 +86,7 @@ pub struct Launch {
 	/// Frames begun since the wake arrived, or two once it was handed over.
 	frames:           u8,
 	/// The UI clock's 30-second health timer has been armed in this window.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	health_timer:     bool,
 	/// Last `system_title_bar` value reflected in the Windows menu bar.
 	#[cfg(windows)]
@@ -98,7 +98,7 @@ impl Default for Launch {
 		Self {
 			wake: Wake::Noop,
 			frames: 2,
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			health_timer: false,
 			#[cfg(windows)]
 			system_title_bar: None,
@@ -129,7 +129,7 @@ pub fn options() -> WindowOptions {
 		// title bar ([`super::csd`]).
 		chrome: Chrome::Client,
 		// Set Wayland's opening size and state before its first commit.
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		visible: false,
 		// Avoid the macOS input-source popup implicated in keyboard freezes.
 		#[cfg(target_os = "macos")]
@@ -141,18 +141,18 @@ pub fn options() -> WindowOptions {
 /// How far below its top edge a window is dragged by (points): past the
 /// invisible resize border a maximized Windows window hangs above its
 /// screen, inside any title bar.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const GRIP_DEPTH: f64 = 16.0;
 /// How much of the line it is dragged by a display must show for a window
 /// to reopen where it was (points).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const GRIP_WIDTH: f64 = 64.0;
 
 /// Whether a window at `frame` (screen points) can be dragged on one of
 /// `displays`: a work area holds [`GRIP_WIDTH`] points of the line
 /// [`GRIP_DEPTH`] below its top edge. False once the display it was on is
 /// gone, or moved away from under it.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn draggable(frame: Rect, displays: &[Display]) -> bool {
 	let (x, w) = (f64::from(frame.x), f64::from(frame.w));
 	let y = f64::from(frame.y) + GRIP_DEPTH;
@@ -180,9 +180,9 @@ enum Reopen {
 #[cfg(native)]
 fn reopen(app: &mut Tern, host: &mut Host, when: Reopen) {
 	let place = app.session.take_open_place();
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	let positioned = host.can_position_window();
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(not(linux_desktop))]
 	let positioned = true;
 	// Wayland cannot reposition a floating toplevel. If the welcome came
 	// after opening, keep the size the compositor placed rather than
@@ -192,14 +192,14 @@ fn reopen(app: &mut Tern, host: &mut Host, when: Reopen) {
 	{
 		host.set_content_size(size.as_size());
 	}
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	if !positioned {
 		if place.zoomed {
 			host.maximize();
 		}
 		return;
 	}
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if let Some(at) = place.at {
 		let window = host.window();
 		// The content size set above applies with the window's commands: the
@@ -221,13 +221,13 @@ fn reopen(app: &mut Tern, host: &mut Host, when: Reopen) {
 /// the next launch reopens it there: a maximized window where it restores
 /// to, and that it was maximized. Read then rather than every turn: the
 /// window's frame is a server round trip on X11.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn keep_place(app: &mut Tern, host: &Host) {
 	let restored = host.restored_place();
 	let size = restored.map_or_else(|| host.size(), |(size, _)| size);
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	let positioned = host.can_position_window();
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(not(linux_desktop))]
 	let positioned = true;
 	let at = positioned.then(|| {
 		restored
@@ -324,7 +324,7 @@ pub fn set_overscan(app: &mut Tern, points: f64) {
 /// - **Mobile / web**: none.
 const fn has_menu_bar(app: &Tern) -> bool {
 	cfg!(target_os = "macos")
-		|| cfg!(target_os = "linux")
+		|| cfg!(linux_desktop)
 		|| (cfg!(windows) && app.session.settings.system_title_bar && !app.is_quick())
 }
 
@@ -580,7 +580,7 @@ pub(super) fn quit(app: &mut Tern, last: bool) {
 	crate::filetree::save_state(&mut app.session);
 	// The pet goes with the last window (its window would keep the app
 	// running): its socket goes and its workers stop.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if last {
 		super::clawdi::quit();
 	}
@@ -1512,7 +1512,7 @@ impl Doc for Tern {
 	// Windows): it opens with the window controls the settings pick. A
 	// window runs the control lines `tern ctl` in its panes sends, and
 	// starts again for `tern restart`; headless sessions never attach.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	fn attached(&mut self, host: &mut Host) {
 		if self.is_quick() {
 			// No controls at all: the app's chrome, which draws none here.
@@ -1522,12 +1522,12 @@ impl Doc for Tern {
 			super::quick::sync(self, host);
 		} else {
 			super::csd::request(self, host);
-			#[cfg(target_os = "linux")]
+			#[cfg(linux_desktop)]
 			if !host.can_position_window() && self.session.poll_attach() {
 				self.render();
 			}
 			reopen(self, host, Reopen::BeforeShow);
-			#[cfg(target_os = "linux")]
+			#[cfg(linux_desktop)]
 			host.window().show(false);
 		}
 		if let Some(lines) = self.session.enable_control_routes() {
@@ -1570,7 +1570,7 @@ impl Doc for Tern {
 		self.launch = Launch {
 			wake: bus.waker(Capability::Session),
 			frames: 0,
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			health_timer: false,
 			#[cfg(windows)]
 			system_title_bar: None,
@@ -1603,6 +1603,10 @@ impl Doc for Tern {
 
 	/// Apply receiver effects even while occluded. Screens draw once at tick.
 	fn refresh(&mut self) {
+		#[cfg(target_env = "ohos")]
+		if crate::NETWORK_CHANGED.lock().is_some() {
+			self.wakes.bus.notify(Capability::Session);
+		}
 		self.deliver_services();
 	}
 
@@ -1622,7 +1626,7 @@ impl Doc for Tern {
 		}
 		// A screen block's grabbed pointer: its motion, presses and scrolls
 		// are the host's.
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		if super::screen::locked_event(self, event) {
 			return true;
 		}
@@ -1738,7 +1742,7 @@ impl Doc for Tern {
 			// traffic lights' colors.
 			super::secure::sync(self);
 			super::csd::sync(self);
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			super::quick::blurred(self);
 		}
 	}
@@ -1767,7 +1771,7 @@ impl Doc for Tern {
 
 	fn tick(&mut self, now_ms: f64) -> bool {
 		let _span = tracing::trace_span!("view_tick").entered();
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		let waiting_for_interactive = if self.launch.health_timer || !crate::launch_guard::pending() {
 			false
 		} else if stencil_window::perf::interactive() {
@@ -1781,7 +1785,7 @@ impl Doc for Tern {
 		} else {
 			true
 		};
-		#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+		#[cfg(not(desktop))]
 		let waiting_for_interactive = false;
 		self.stage.reclaim_terms(&mut self.session);
 		self.drain_deferred();
@@ -1844,9 +1848,9 @@ impl Doc for Tern {
 		let peek = peek::tick(self);
 		let park = super::park::tick(self);
 		let git = super::git::tick(self, now_ms);
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		let quick = super::quick::tick(self, now_ms);
-		#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+		#[cfg(not(desktop))]
 		let quick = false;
 		stage
 			|| plane
@@ -1874,7 +1878,7 @@ impl Doc for Tern {
 	}
 
 	fn app_frame_pending(&self) -> bool {
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		if super::quick::follows_frame(self) {
 			return true;
 		}
@@ -2083,7 +2087,7 @@ impl GpuPolicy for Tern {
 		#[cfg(desktop)]
 		crate::crash::gpu(info);
 		// Record the actual adapter, not the renderer setting that requested it.
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		crate::launch_guard::opened(info);
 		super::prefs::set_gpu(self, info);
 	}
@@ -2104,7 +2108,7 @@ impl GpuPolicy for Tern {
 
 	// The refused window dropped its daemon connection without closing for
 	// good, so the daemon keeps its sessions and the next launch reopens it.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	fn refused(&mut self, _info: &stencil_ui::gfx::GpuInfo, refusal: stencil_window::Refusal) {
 		let why = match refusal {
 			stencil_window::Refusal::OutOfMemory => {
@@ -2155,7 +2159,7 @@ impl Tern {
 		// now stands.
 		super::keys::refresh(self);
 		{
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			if std::mem::take(&mut self.close_window) {
 				keep_place(self, host);
 				host.close();
@@ -2209,26 +2213,26 @@ impl Tern {
 			super::automation::sync(self, host);
 			super::windows::sync(self, host);
 			// The pointer lock of a grab, the full screen of a screen block.
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			super::screen::host_sync(self, host);
 			// A click on an agent's notification brings this window, the one
 			// holding its pane, in front of Tern's others.
 			let raise = super::notices::take_raise(self);
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			if raise && self.is_quick() {
 				super::quick::reveal(self);
 			} else if raise {
 				host.window().show(true);
 			}
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			let _ = raise;
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			super::clawdi::sync(self, host);
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			if super::quick::sync(self, host) {
 				return;
 			}
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			if !self.is_quick() && super::csd::apply(self, host) {
 				return;
 			}
@@ -2248,7 +2252,7 @@ impl Tern {
 			match super::windows::quitting(self, asked) {
 				Quit::No => {},
 				Quit::Own => {
-					#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+					#[cfg(desktop)]
 					keep_place(self, host);
 					quit(self, false);
 					// Its key free at once, not as the process exits.
@@ -2257,7 +2261,7 @@ impl Tern {
 				},
 				Quit::Last => {
 					// Before an update's relaunch starts the Tern that reads it.
-					#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+					#[cfg(desktop)]
 					keep_place(self, host);
 					quit(self, true);
 					#[cfg(desktop)]
@@ -2752,7 +2756,7 @@ mod tests {
 
 	/// A window reopens where it was while a display still shows enough of
 	/// its top to drag it by, else where the system opens it.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	#[test]
 	fn a_window_reopens_where_a_display_still_shows_its_top() {
 		let display = |x: f32, w: f32, h: f32| Display {

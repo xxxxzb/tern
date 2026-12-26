@@ -147,8 +147,6 @@ miniz_oxide.workspace = true
 # Pane recordings (the daemon's `server::cast`), crash reports (`crash`):
 # gzipped; ABKit's `.tar.gz` builds (`managed::unpack`) too.
 flate2.workspace = true
-# The global allocator (`main.rs`; `lib.rs` on Android).
-mimalloc.workspace = true
 noq.workspace = true
 rustls.workspace = true
 stencil-net.workspace = true
@@ -165,7 +163,7 @@ ureq.workspace = true
 stencil-thread = { workspace = true, features = ["ureq"] }
 
 # Desktop windows only.
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android", target_env = "ohos")))'.dependencies]
 # The live audio a viewer hosts for an omp on another machine (`live_audio`).
 omp-voice.workspace = true
 # omp-voice's libopus, built without SIMD: its NEON paths fail under clang-cl
@@ -201,9 +199,12 @@ sha1.workspace = true
 # agent hooks and usage limits, on the hosts that open its window. tempfile:
 # the launch record's atomic rewrite (`launch_guard`), and on macOS a private,
 # short-lived editor for `crontab -e` when the user opts into a boot-time host.
-[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), windows))'.dependencies]
 tempfile.workspace = true
 tern-clawdi = { workspace = true, default-features = false }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_env = "ohos")))'.dependencies]
+mimalloc.workspace = true
 
 # mimalloc's options: its heap tagged as app memory, not IOAccelerator (`main.rs`).
 [target.'cfg(target_vendor = "apple")'.dependencies]

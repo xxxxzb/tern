@@ -1917,9 +1917,9 @@ impl Command {
 			Self::NewWorkplane => cfg!(workplane),
 			Self::NewWindow => super::windows::can_open(app),
 			// The quick terminal's focused block runs a program here.
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			Self::KeepQuick => super::quick::keeps(app),
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			Self::KeepQuick => false,
 			// A column to hide: tabs down the side.
 			Self::Sidebar => vtabs::vertical(app),
@@ -1941,10 +1941,10 @@ impl Command {
 			// A browser block to inspect.
 			Self::InspectPage => super::browser::focused(app),
 			// Only hosts that open the pet's window.
-			Self::Clawdi => cfg!(any(target_os = "macos", target_os = "linux", windows)),
+			Self::Clawdi => cfg!(desktop),
 			// Only hosts that open the devtools' window, in builds with them.
 			Self::Devtools => {
-				cfg!(all(feature = "devtools", any(target_os = "macos", target_os = "linux", windows)))
+				cfg!(all(feature = "devtools", desktop))
 			},
 			Self::EditWidgets | Self::WidgetLook(_) => super::widgets::has_bar(app),
 			// A bar with widgets to put away.
@@ -2068,7 +2068,7 @@ impl Command {
 			},
 			Self::KeepQuick => {
 				palette::close(app);
-				#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+				#[cfg(desktop)]
 				super::quick::keep(app);
 			},
 			Self::SwitchSession => {

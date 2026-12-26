@@ -347,7 +347,7 @@ enum Note {
 	Prompt,
 	/// `settings.json` changed: whether its user wants the tray icon now
 	/// (read off the loop, [`tray::Tray::of`]).
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	TrayIcon(bool),
 	/// A hosted Carly queued replies ([`Daemon::carly_events`]).
 	#[cfg(hosts)]
@@ -748,7 +748,7 @@ fn serve_with(socket: &Path, host: Host<'_>) -> io::Result<Option<i32>> {
 	tracing::info!(path = %socket.display(), handed = handoff.is_some(), "daemon started");
 	// The unit a desktop launched the window in is the window's: the daemon
 	// leaves it before it starts any program (tern-sdk#657).
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	if process {
 		super::scope::leave_launcher();
 	}
@@ -771,7 +771,7 @@ fn serve_with(socket: &Path, host: Host<'_>) -> io::Result<Option<i32>> {
 	// Builds from October to November 2026 wrote Start at login's autostart
 	// entry malformed; each daemon repairs it in place. A failure is logged
 	// where it happens, and without a config directory there is none.
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	if process {
 		let _ = stencil_platform::repair_login_agent(&crate::daemon::LOGIN);
 	}
@@ -832,7 +832,7 @@ fn serve_with(socket: &Path, host: Host<'_>) -> io::Result<Option<i32>> {
 	// restored below get theirs again.
 	daemon.prompts.clear_files();
 	daemon.load_plugins(&settings);
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if process {
 		daemon.tray = tray::Tray::of(socket, settings.tray_icon, &daemon.notes);
 	}
@@ -2468,7 +2468,7 @@ impl Daemon {
 			Note::TmuxControl { helper, events } => self.tmux_control(helper, events),
 			Note::TmuxCc { gateway, pane, ask } => self.cc_asked(gateway, pane, ask),
 			Note::Prompt => self.prompt_values(),
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			Note::TrayIcon(on) => self.tray.want(on),
 			#[cfg(hosts)]
 			Note::Carly(key) => self.carly_events(&key),

@@ -169,7 +169,7 @@ pub fn options() -> WindowOptions {
 		titlebar_height: 0.0,
 		material: Some(Material::Hud),
 		chrome: Chrome::Client,
-		level: if cfg!(target_os = "linux") {
+		level: if cfg!(linux_desktop) {
 			Level::Status
 		} else {
 			Level::Floating

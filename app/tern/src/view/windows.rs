@@ -68,7 +68,7 @@ use stencil_platform::Host;
 use stencil_window::Accelerator;
 
 use super::Tern;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use crate::{
 	daemon::client::{Attach, Client, ConnectError, Welcome},
 	session::attach::{Dial, DialMode},
@@ -80,7 +80,7 @@ mod lease;
 
 /// The control protocol's `target` name of the windows after the first
 /// (`main`): it reaches the earliest of them still open.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const TARGET: &str = "window";
 
 /// The process's windows.
@@ -220,24 +220,24 @@ thread_local! {
 #[derive(Default)]
 pub struct Window {
 	/// One hello at a time, preserving the order of restored windows.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	opening:  Option<Opening>,
 	/// ⌘N asked for a new window; [`sync`] opens it.
 	new:      bool,
 	/// Panes moved to the new window [`sync`] opens next ([`move_to`]).
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	carried:  Vec<Handoff>,
 	/// Launches handed over to this Tern that open windows of their own
 	/// ([`launch`]); [`sync`] opens them.
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	launches: Vec<Launched>,
 	/// Window keys the tray asked to reopen ([`tray_asked`]); [`sync`]
 	/// opens them.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	reopens:  Vec<String>,
 	/// The quick terminal's hotkey asked for it while none was open:
 	/// [`sync`] opens it.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	quick:    bool,
 	/// Its entry among the open windows, once it can be woken.
 	slot:     Option<Slot>,
@@ -250,14 +250,14 @@ pub struct Window {
 	held:     Hotkeys,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 struct Opening {
 	key:    String,
 	action: Open,
 	dial:   Dial,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 enum Open {
 	Restore,
 	Quick,
@@ -265,11 +265,11 @@ enum Open {
 		dir:     std::path::PathBuf,
 		carried: Vec<Handoff>,
 	},
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	Launch(Launched),
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 impl Drop for Window {
 	fn drop(&mut self) {
 		let opening = self.opening.take();
@@ -292,7 +292,7 @@ impl Drop for Window {
 
 /// A window a launch handed over to this Tern opens (Linux,
 /// `world::second_launch`): what that launch's own window would have shown.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(linux_desktop, test))]
 #[derive(Debug, PartialEq, Eq)]
 pub struct Launched {
 	/// Where its first tab starts.
@@ -389,7 +389,7 @@ pub enum Quit {
 
 impl Registry {
 	/// An opening failed or its owner closed.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	fn release(&mut self, key: &str, action: &Open) {
 		self.keys.remove(key);
 		if matches!(action, Open::Quick) {
@@ -399,7 +399,7 @@ impl Registry {
 
 	/// The Quick Terminal's window will not open: its next hotkey press
 	/// opens it again.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	const fn quick_abandoned(&mut self) {
 		self.quick.window = QuickWindow::Closed;
 		self.quick.asked = false;
@@ -824,7 +824,7 @@ pub fn ask_quick(app: &mut Tern) {
 		QuickWindow::Opening => return,
 		QuickWindow::Closed if can_open(app) => {
 			REGISTRY.with_borrow_mut(|r| r.quick.window = QuickWindow::Opening);
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			{
 				app.windows.quick = true;
 			}
@@ -1004,12 +1004,12 @@ pub fn move_to(app: &mut Tern, moving: Moving, to: Target) {
 			REGISTRY.with_borrow_mut(|r| r.handoffs.push((slot, handoff)));
 			wake.wake();
 		},
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		_ => {
 			app.windows.carried.push(handoff);
 			app.windows.new = true;
 		},
-		#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+		#[cfg(not(desktop))]
 		_ => app.session.adopt_pane(handoff),
 	}
 	app.render();
@@ -1045,7 +1045,7 @@ fn toggle(app: &mut Tern) {
 /// reopens as the first window reopens it at launch ([`sync`]); asked of
 /// the window showing that key (`tern reopen` of an open window), it comes
 /// forward.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn tray_asked(app: &mut Tern, what: crate::daemon::wire::Show) {
 	use crate::{daemon::wire::Show, session::hosts};
 
@@ -1102,7 +1102,7 @@ pub fn any_focused(app: &Tern) -> bool {
 
 /// Opens `launched` in a window of its own on [`sync`] (window `app`
 /// [`can_open`]).
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 pub fn launch(app: &mut Tern, launched: Launched) {
 	app.windows.launches.push(launched);
 }
@@ -1155,7 +1155,7 @@ pub fn close_ends_sessions(app: &Tern) -> bool {
 ///
 /// [`Session::close_window`]: crate::session::Session::close_window
 pub fn close(app: &mut Tern) {
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	take_back(app);
 	let ends = close_ends_sessions(app);
 	let last = alone(app);
@@ -1196,7 +1196,7 @@ pub fn close(app: &mut Tern) {
 /// [`Session::leave_daemon`]: crate::session::Session::leave_daemon
 #[cfg(desktop)]
 pub(super) fn leave_daemon(app: &mut Tern) {
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	take_back(app);
 	if !super::update::relaunches(app) {
 		app.session.leave_daemon();
@@ -1207,7 +1207,7 @@ pub(super) fn leave_daemon(app: &mut Tern) {
 /// it closes or quits: the daemon moves them only once that window
 /// publishes, so they would end with this window's sessions or run on out
 /// of every window. The window they were for no longer opens.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn take_back(app: &mut Tern) {
 	let mut carried = Vec::new();
 	if matches!(
@@ -1248,7 +1248,7 @@ fn alone(app: &Tern) -> bool {
 /// On the desktop, attached to this machine's daemon of this build (it keeps
 /// the windows' sessions apart; an older build's may not read the new window's
 /// hello), with the sign-in card closed.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn can_open(app: &Tern) -> bool {
 	app.session.attached()
 		&& !app.session.restarting_daemon()
@@ -1257,7 +1257,7 @@ pub fn can_open(app: &Tern) -> bool {
 }
 
 /// Whether window `app` can open another: never in a browser tab or on iOS.
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 pub const fn can_open(_: &Tern) -> bool {
 	false
 }
@@ -1292,7 +1292,7 @@ fn refuse(app: &mut Tern) {
 }
 
 /// The lowest window key from 2 up that `taken` lacks.
-#[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
+#[cfg(any(target_os = "macos", linux_desktop, windows, test))]
 fn lowest_free(taken: &BTreeSet<String>) -> String {
 	let mut n = 2u64;
 	loop {
@@ -1310,7 +1310,7 @@ fn lowest_free(taken: &BTreeSet<String>) -> String {
 ///
 /// Titles the window after its session.
 pub fn sync(app: &mut Tern, host: &mut Host) {
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	{
 		// The first window registers before its welcome now. A launch may
 		// get a different key (including one of the keys to reopen).
@@ -1358,7 +1358,7 @@ pub fn sync(app: &mut Tern, host: &mut Host) {
 			app.render();
 		}
 	}
-	#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+	#[cfg(not(desktop))]
 	let _ = host;
 	#[cfg(desktop)]
 	inherit(app);
@@ -1404,7 +1404,7 @@ pub fn sync(app: &mut Tern, host: &mut Host) {
 }
 
 /// Says in window `app` that a window couldn't open (`title`) and why.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn failed(app: &mut Tern, title: &str, error: &ConnectError) {
 	tracing::warn!(error = %error, "cannot open window");
 	let why = error.to_string();
@@ -1414,12 +1414,12 @@ fn failed(app: &mut Tern, title: &str, error: &ConnectError) {
 /// Until a sibling's hello arrives it might not appear in an inspection.
 #[cfg(native)]
 pub(super) const fn restoring(app: &Tern) -> bool {
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	{
 		!app.windows.reopens.is_empty()
 			|| matches!(&app.windows.opening, Some(Opening { action: Open::Restore, .. }))
 	}
-	#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+	#[cfg(not(desktop))]
 	{
 		let _ = app;
 		false
@@ -1428,7 +1428,7 @@ pub(super) const fn restoring(app: &Tern) -> bool {
 
 /// Reserve each key before its hello and build the document only after
 /// the daemon accepted it. Don't race the launch window's own upgrade.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn open_windows(app: &mut Tern, host: &mut Host) {
 	if super::update::recovering(app) {
 		return;
@@ -1476,7 +1476,7 @@ fn open_windows(app: &mut Tern, host: &mut Host) {
 	}
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn next_open(app: &mut Tern) -> Option<(String, Open)> {
 	while !app.windows.reopens.is_empty() {
 		let key = app.windows.reopens.remove(0);
@@ -1485,7 +1485,7 @@ fn next_open(app: &mut Tern) -> Option<(String, Open)> {
 		}
 	}
 	let fresh = || REGISTRY.with_borrow(|r| lowest_free(&r.keys));
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	if !app.windows.launches.is_empty() {
 		return Some((fresh(), Open::Launch(app.windows.launches.remove(0))));
 	}
@@ -1505,7 +1505,7 @@ fn next_open(app: &mut Tern) -> Option<(String, Open)> {
 	Some((fresh(), Open::New { dir, carried: std::mem::take(&mut app.windows.carried) }))
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn refused(app: &mut Tern, key: &str, action: Open, error: &ConnectError) {
 	REGISTRY.with_borrow_mut(|r| r.release(key, &action));
 	let title = match action {
@@ -1517,13 +1517,13 @@ fn refused(app: &mut Tern, key: &str, action: Open, error: &ConnectError) {
 			}
 			tr!("stage.windows.couldn_t_open_a_new_window")
 		},
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		Open::Launch(_) => tr!("stage.windows.couldn_t_open_a_new_window"),
 	};
 	failed(app, &title, error);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn show(
 	owner: &Tern,
 	host: &mut Host,
@@ -1534,7 +1534,7 @@ fn show(
 ) {
 	let dir = match &action {
 		Open::New { dir, .. } => dir.clone(),
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		Open::Launch(launch) => launch.dir.clone(),
 		Open::Restore | Open::Quick => owner.session.settings.start_folder_dir(),
 	};
@@ -1543,7 +1543,7 @@ fn show(
 	if matches!(action, Open::Quick) {
 		session.set_min_window(super::quick::MIN_KEPT);
 	}
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	if let Open::Launch(launch) = &action
 		&& (launch.asked || launch.command.is_some())
 	{
@@ -1576,7 +1576,7 @@ fn show(
 					.extend(carried.into_iter().map(|h| (key.to_owned(), h)));
 			});
 		},
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		Open::Launch(Launched { file: Some(file), .. }) => {
 			if let Err(error) = super::world::open_file(&mut app, file) {
 				stencil_kit::toast_level(
@@ -1773,7 +1773,7 @@ mod tests {
 	/// A window that closes with the quick terminal still to open (another
 	/// handshake went first) leaves the hotkey working: its next press asks
 	/// again instead of waiting on a window that never opens.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	#[test]
 	fn a_quick_terminal_queued_by_a_closed_window_opens_on_the_next_press() {
 		REGISTRY.with_borrow_mut(|r| {

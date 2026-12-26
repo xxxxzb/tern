@@ -880,12 +880,12 @@ impl scenario::World for World {
 				tracing::debug!(kind = ?layout, "layout switching");
 				s.set_layout(*layout);
 			},
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			Self::Quick(style) => {
 				super::quick::stage(app, *style);
 				return Ok(Settle::After(SETTLED_MS));
 			},
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			Self::Quick(_) => {
 				return Err(CommandError::Failed(
 					stencil_i18n::tr!("core.world_scenario.quick_no_quick_terminal_here").into_owned(),
@@ -1895,15 +1895,15 @@ pub fn boot(args: &[String], mode: Mode) -> Result<Tern, String> {
 	}
 	// Windows integrates only when asked: a registration in place is kept
 	// current whatever the setting (Settings shows the registration).
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	let integrate = !headless && (cfg!(windows) || settings.desktop_integration);
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	let recovery = !headless && crate::launch_guard::recovering();
 	#[cfg(target_os = "macos")]
 	let relocation = relocation.filter(|_| !recovery);
 	let mut session = Session::new(settings, dir.clone(), headless);
 	// A restart's replacement shows the windows that quit, as they were.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if recovery {
 		// In particular, never attach under a saved key with a blank layout.
 		// The daemon keeps every saved structure and program untouched.
@@ -1925,14 +1925,14 @@ pub fn boot(args: &[String], mode: Mode) -> Result<Tern, String> {
 	} else if !headless && !recovery {
 		session.attach_daemon();
 	}
-	#[cfg(any(target_os = "linux", windows))]
+	#[cfg(any(linux_desktop, windows))]
 	if !headless && !recovery {
 		session.attach_daemon();
 	}
 	// A macOS Tern bundle links itself onto the shell's PATH; a packaged
 	// Linux Tern runs wherever its tarball was extracted; a packaged
 	// Windows Tern's updates skip the installer's registration.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if integrate {
 		crate::firstrun::integrate(crate::firstrun::Integration::Refresh);
 	}
@@ -1981,7 +1981,7 @@ pub fn boot(args: &[String], mode: Mode) -> Result<Tern, String> {
 		// A desktop window manages omp once the user asks.
 		super::managed::launch(&mut app);
 	}
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if recovery {
 		super::update::recovery(&mut app);
 	}
@@ -2072,7 +2072,7 @@ const TYPED_FLAG: &str = "--typed";
 /// shell window.
 const ACTIVATE_FLAG: &str = "--activate-only";
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, linux_desktop, test))]
 fn forwarded(mut args: Vec<String>, typed: bool) -> Vec<String> {
 	if args.first().is_some_and(|a| a.starts_with("--open-"))
 		&& stencil_platform::split_launch(args.clone()).args.is_empty()
@@ -2102,7 +2102,7 @@ fn forwarded(mut args: Vec<String>, typed: bool) -> Vec<String> {
 /// typed in a shell opens its own window there. Launches for automation
 /// and measurement (`--control`, `--out`, `--exit-after-first-frame`) run on
 /// their own, as do Terns with a daemon of their own (`TERN_DAEMON_SOCKET`).
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, linux_desktop))]
 pub fn hand_over() -> bool {
 	let args: Vec<String> = std::env::args().skip(1).collect();
 	let Some(lock) = instance_lock(&args) else {
@@ -2117,7 +2117,7 @@ pub fn hand_over() -> bool {
 /// Without it each would open a process and window of its own.
 /// `update::after_predecessor` calls it once that Tern exited: [`hand_over`]
 /// would hand this launch to the quitting Tern, where it would vanish.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, linux_desktop))]
 pub fn take_over() {
 	let args: Vec<String> = std::env::args().skip(1).collect();
 	if let Some(lock) = instance_lock(&args)
@@ -2131,7 +2131,7 @@ pub fn take_over() {
 /// ([`hand_over`]): none for launches for automation and measurement
 /// (`--control`, `--out`, `--exit-after-first-frame`) or without a daemon
 /// socket.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, linux_desktop))]
 fn instance_lock(args: &[String]) -> Option<String> {
 	let own = exec_argv(args.to_vec())
 		.iter()
@@ -2144,7 +2144,7 @@ fn instance_lock(args: &[String]) -> Option<String> {
 
 /// The single-instance lock of the Terns using the daemon on `socket`
 /// ([`hand_over`]).
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, linux_desktop))]
 fn instance_id(socket: &Path) -> String {
 	let hash = stencil_hash::stable_hash(socket.as_os_str().as_encoded_bytes());
 	format!("so.stencil.tern-{hash:016x}")
@@ -2165,7 +2165,7 @@ pub(super) fn second_launch(app: &mut Tern, args: &[String], cwd: &Path) {
 		_ => (false, args),
 	};
 	tracing::info!(typed, args = args.len(), "window launch handed over");
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	if super::windows::can_open(app) {
 		let focused = super::windows::any_focused(app);
 		let start = app.session.settings.start_folder_dir();
@@ -2213,7 +2213,7 @@ pub(super) fn second_launch(app: &mut Tern, args: &[String], cwd: &Path) {
 ///
 /// # Errors
 /// The arguments do not read, or name a folder that is missing.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(linux_desktop, test))]
 fn own_window(
 	args: &[String],
 	cwd: &Path,
@@ -2299,7 +2299,7 @@ fn launch_dir(headless: bool, settings: &Settings) -> (PathBuf, bool) {
 /// [`launch_dir`] of a window launch in `cwd`, `typed` or not.
 fn here_or_home(cwd: Option<PathBuf>, typed: bool) -> (PathBuf, bool) {
 	let home = crate::session::home_dir();
-	let asked = |cwd: &PathBuf| typed || (cfg!(target_os = "linux") && file_manager_dir(cwd, &home));
+	let asked = |cwd: &PathBuf| typed || (cfg!(linux_desktop) && file_manager_dir(cwd, &home));
 	match cwd.filter(asked) {
 		Some(cwd) => (cwd, true),
 		None => (home, false),
@@ -2615,7 +2615,7 @@ impl Tern {
 			state["update"] = super::update::state(self);
 		}
 		state["carly"] = super::carly::state(self);
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		{
 			state["quick"] = super::quick::state(self);
 		}

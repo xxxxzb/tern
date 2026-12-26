@@ -115,7 +115,7 @@ pub fn close(app: &mut Tern, target: Target) -> Closing {
 /// Closes `target`, else the window (the last one quits the app): ⌘W and
 /// ⌥⌘W with no tab open. The web client and iOS have no window to close.
 pub fn close_or_window(app: &mut Tern, target: Option<Target>) {
-	let window = cfg!(any(target_os = "macos", target_os = "linux", windows));
+	let window = cfg!(desktop);
 	if let Some(target) = target.or_else(|| window.then_some(Target::Window)) {
 		close(app, target);
 	}
@@ -364,7 +364,7 @@ mod tests {
 	#[test]
 	fn closing_with_no_tab_open_closes_the_window() {
 		// The web client and iOS have no window to close.
-		let window = cfg!(any(target_os = "macos", target_os = "linux", windows));
+		let window = cfg!(desktop);
 		for command in [Command::ClosePane, Command::CloseTab] {
 			let mut app = app();
 			command.run(&mut app);

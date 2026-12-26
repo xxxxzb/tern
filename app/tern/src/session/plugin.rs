@@ -1568,7 +1568,7 @@ mod tests {
 		assert!(terminals(&app).is_empty());
 	}
 
-	#[cfg(any(target_os = "linux", target_os = "macos"))]
+	#[cfg(any(linux_desktop, target_os = "macos"))]
 	#[test]
 	fn native_leaf_web_needs_a_declared_private_http_source_and_dies_with_recipient() {
 		use stencil_webview::{WebDocument, WebProfile};

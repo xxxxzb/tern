@@ -761,7 +761,7 @@ mod relay;
 pub mod remote;
 #[cfg(unix)]
 mod rescue;
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 mod scope;
 #[cfg(native)]
 pub mod script;
@@ -1042,7 +1042,7 @@ pub fn main() -> ExitCode {
 /// start.
 #[cfg(native)]
 fn start_at_login(socket: &std::path::Path) -> ExitCode {
-	#[cfg(all(desktop, target_os = "linux"))]
+	#[cfg(all(desktop, linux_desktop))]
 	remote::start_at_login();
 	if transport::connect(socket).is_ok() {
 		tracing::info!(path = %socket.display(), "session daemon already running at login");

@@ -85,7 +85,7 @@ pub mod docs;
 mod exec;
 pub mod files;
 pub mod filetree;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod firstrun;
 pub mod github;
 pub mod gitinfo;
@@ -95,7 +95,7 @@ pub mod gitwatch;
 pub mod gpu;
 pub mod i18n;
 pub mod inbox;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod launch_guard;
 pub mod layout;
 pub mod limits;
@@ -140,7 +140,7 @@ pub mod ssh;
 #[cfg(native)]
 pub mod syntaxes;
 pub mod themes;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod tray;
 pub mod unwind;
 #[cfg(desktop)]
@@ -287,4 +287,31 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn android_main(activity: stencil_platform::android::AndroidApp) {
 	stencil_platform::android::init(activity, c"tern");
 	let _ = view::app::main();
+}
+
+#[cfg(target_env = "ohos")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tern_ohos_init(files: *const libc::c_char, cache: *const libc::c_char) {
+	use std::{ffi::CStr, os::unix::ffi::OsStrExt as _};
+
+	if files.is_null() || cache.is_null() {
+		return;
+	}
+	// SAFETY: the ability lends both NUL-terminated paths for this call.
+	let (files, cache) = unsafe { (CStr::from_ptr(files), CStr::from_ptr(cache)) };
+	let path = |s: &CStr| std::ffi::OsStr::from_bytes(s.to_bytes()).to_owned();
+	stencil_os::user::set_sandbox(path(files), path(cache));
+	stencil_platform::ohos::start(|| {
+		let _ = view::app::main();
+	});
+}
+
+#[cfg(target_env = "ohos")]
+static NETWORK_CHANGED: parking_lot::Mutex<Option<bool>> = parking_lot::Mutex::new(None);
+
+#[cfg(target_env = "ohos")]
+#[unsafe(no_mangle)]
+extern "C" fn tern_ohos_network_changed(available: bool) {
+	*NETWORK_CHANGED.lock() = Some(available);
+	stencil_platform::ohos::Proxy.wake();
 }

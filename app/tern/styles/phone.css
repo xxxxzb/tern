@@ -1415,9 +1415,11 @@
 			flex-direction: column;
 			align-items: stretch;
 			justify-content: flex-start;
+			overflow-y: auto;
+			scrollbar-width: none;
 			padding: 0 0 calc(var(--tn-home) + 16px);
 			.hl-card:not(.hl-wait) {
-				flex: 1;
+				flex: 1 0 auto;
 				max-width: none;
 				padding: 0 24px;
 				justify-content: center;
@@ -1495,8 +1497,19 @@
 				margin-top: 0;
 			}
 		}
-		.hl-nav {
+		@media (max-height: 620px) {
+			.tn-hello:not([hidden]) .hl-card:not(.hl-wait) {
+				.hl-ring {
+					display: none;
+				}
+				.hl-t {
+					margin-top: 0;
+				}
+			}
+		}
+		.tn-hello:not([hidden]) .hl-nav {
 			position: static;
+			flex: none;
 			/* the bar's own height: the window already starts under the status bar */
 			height: calc(var(--ph-top) - var(--tn-top, 0px));
 			padding: 0 6px;

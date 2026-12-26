@@ -558,7 +558,7 @@ fn window_requests(app: &mut Tern) {
 	if app.session.out.take_relaunch() {
 		super::update::relaunch(app);
 	}
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	{
 		if app.session.out.take_quit() {
 			app.quit = true;

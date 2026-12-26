@@ -1021,7 +1021,7 @@ fn remote_name(path: &str) -> String {
 /// names, else `Downloads` in the home folder.
 pub fn downloads_dir() -> PathBuf {
 	let home = crate::session::home_dir();
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	{
 		let config = std::env::var_os("XDG_CONFIG_HOME")
 			.filter(|v| !v.is_empty())
@@ -1037,7 +1037,7 @@ pub fn downloads_dir() -> PathBuf {
 
 /// The download folder `user-dirs.dirs` text `text` names
 /// (`XDG_DOWNLOAD_DIR="$HOME/Downloads"`), `$HOME` being `home`.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(linux_desktop, test))]
 fn xdg_download(text: &str, home: &Path) -> Option<PathBuf> {
 	let value = text
 		.lines()

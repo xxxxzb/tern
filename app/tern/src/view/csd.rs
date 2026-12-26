@@ -107,7 +107,7 @@ pub fn sync(app: &mut Tern) {
 
 /// Whether the settings pick the system's controls: Preferences ›
 /// Appearance › System traffic lights on macOS, System title bar elsewhere.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const fn system(app: &Tern) -> bool {
 	let s = &app.session.settings;
 	if cfg!(target_os = "macos") {
@@ -120,7 +120,7 @@ const fn system(app: &Tern) -> bool {
 /// Asks `host` for the decorations the settings pick; the host ignores a
 /// repeated request. The window asks as it attaches too, so it opens with
 /// them.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn request(app: &Tern, host: &mut stencil_platform::Host) {
 	WindowControls::request(host, system(app));
 }
@@ -134,7 +134,7 @@ pub fn request(app: &Tern, host: &mut stencil_platform::Host) {
 /// square (`style.css`), and carries out a clicked control
 /// ([`WindowControls::apply`]); Close closes the window unless its guard asks
 /// first.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn apply(app: &mut Tern, host: &mut stencil_platform::Host) -> bool {
 	sync(app);
 	let html = app.ui.root();

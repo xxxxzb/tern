@@ -225,10 +225,10 @@ fn stamp(folder: Option<&Path>) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
 #[derive(Default)]
 struct Watch {
 	/// The folder's tree.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	tree:    Option<stencil_os::watch::TreeWatch>,
 	/// The missing folder's path, for its creation.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	created: Option<stencil_os::watch::FileWatch>,
 }
 
@@ -236,7 +236,7 @@ impl Watch {
 	/// Watches `folder` as it is now (its tree, or its creation), signalling
 	/// `signal` on change; whether the OS watch is live (no watch: the
 	/// worker polls).
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	fn sync(&mut self, folder: Option<&Path>, signal: &flume::Sender<()>) -> bool {
 		let Some(folder) = folder else {
 			return true;
@@ -273,7 +273,7 @@ impl Watch {
 	}
 
 	/// No OS watches here: the worker polls.
-	#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+	#[cfg(not(desktop))]
 	fn sync(&mut self, _folder: Option<&Path>, _signal: &flume::Sender<()>) -> bool {
 		false
 	}

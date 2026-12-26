@@ -1393,7 +1393,7 @@ fn run(name: &str, args: &Args) -> Result<ExitCode, Fail> {
 			}
 			Ok(ExitCode::SUCCESS)
 		},
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		("plugin", ["test", dir, scenarios @ ..]) => {
 			args.allow(&["--out"])?;
 			Ok(plugin::test(dir, scenarios, args.value("--out"))?)
@@ -1770,7 +1770,7 @@ fn quick() -> Result<ExitCode, Fail> {
 ///
 /// # Errors
 /// When Tern cannot start, or no window attaches in time.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn launched(socket: &Path, asked: impl Fn(&Client) -> io::Result<bool>) -> Result<ExitCode, Fail> {
 	crate::tray::launch().map_err(io::Error::other)?;
 	let deadline = Instant::now() + crate::tray::LAUNCH_WAIT;
@@ -1796,7 +1796,7 @@ fn launched(socket: &Path, asked: impl Fn(&Client) -> io::Result<bool>) -> Resul
 
 /// Without a tray's launcher, `tern quick` with no window to ask only
 /// says so.
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 fn launched(
 	_socket: &Path,
 	_asked: impl Fn(&Client) -> io::Result<bool>,

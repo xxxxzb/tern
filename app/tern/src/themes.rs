@@ -63,7 +63,7 @@ use std::{
 	time::{Duration, Instant, SystemTime},
 };
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::Value;
@@ -105,7 +105,7 @@ const WATCH: Duration = if cfg!(test) {
 
 /// Rechecks watched directories when OS watches are active, keeping
 /// mobile's polling-only cadence.
-const SAFETY_POLL: Duration = if cfg!(any(target_os = "macos", target_os = "linux", windows)) {
+const SAFETY_POLL: Duration = if cfg!(desktop) {
 	Duration::from_secs(30)
 } else {
 	WATCH
@@ -113,7 +113,7 @@ const SAFETY_POLL: Duration = if cfg!(any(target_os = "macos", target_os = "linu
 
 /// Fallback poll interval on desktop when an OS watch is unavailable or not
 /// live.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const FALLBACK_POLL: Duration = Duration::from_secs(5);
 
 /// One theme, every color resolved.
@@ -905,7 +905,7 @@ struct Watcher {
 }
 
 /// Buffered events delivered by OS file/tree watches before the worker wakes.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 #[derive(Default)]
 struct WatchPending {
 	/// Needs a full directory rescan (a theme folder changed or appeared).
@@ -917,7 +917,7 @@ struct WatchPending {
 /// Per-folder watch state on desktop: uses `stencil_os::watch::tree` when
 /// the folder exists (avoiding watching `folder.parent()` via `FileSet`) and
 /// falls back to watching the missing path on `FileWatch` until created.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 struct FolderWatch {
 	/// Normalized absolute path matching `TreeWatch` and `FileWatch` events.
 	abs:            PathBuf,
@@ -927,7 +927,7 @@ struct FolderWatch {
 	absent_watched: bool,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 impl FolderWatch {
 	/// Normalizes `path` the same way `stencil_os::watch::tree` normalizes its
 	/// root.
@@ -940,7 +940,7 @@ impl FolderWatch {
 
 /// Reconciles `folders` with disk state, returning whether all OS watches are
 /// live.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn sync_folders(
 	folders: &mut [FolderWatch],
 	watch: Option<&stencil_os::watch::FileWatch>,
@@ -1010,9 +1010,9 @@ impl Watcher {
 		stop: &flume::Receiver<()>,
 	) {
 		let (signal, events) = flume::bounded::<()>(1);
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		let pending = Arc::new(Mutex::new(WatchPending::default()));
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		let mut folders: Vec<FolderWatch> = dirs
 			.tern
 			.iter()
@@ -1020,7 +1020,7 @@ impl Watcher {
 			.chain(dirs.omp.iter().map(|source| source.dir.join("themes")))
 			.map(|path| FolderWatch::new(&path))
 			.collect();
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		let watch = {
 			let folder_paths: Vec<PathBuf> = folders.iter().map(|f| f.abs.clone()).collect();
 			let pending = Arc::clone(&pending);
@@ -1061,7 +1061,7 @@ impl Watcher {
 		};
 		// Keep the event receiver connected even when only polling is available.
 		let signal = signal;
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		let mut all_live = {
 			if let Some(watch) = &watch {
 				for (path, ..) in &last {
@@ -1084,16 +1084,16 @@ impl Watcher {
 				Ok(true) => true,
 				Err(_) => false,
 			};
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			let (rescan, changed_files) = if event {
 				let mut state = pending.lock();
 				(std::mem::take(&mut state.rescan), std::mem::take(&mut state.files))
 			} else {
 				(true, Vec::new())
 			};
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			let _ = (event, &signal);
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			let now = if rescan {
 				all_live = sync_folders(&mut folders, watch.as_ref(), &pending, &signal);
 				stamp(dirs)
@@ -1113,9 +1113,9 @@ impl Watcher {
 				}
 				updated
 			};
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			let now = stamp(dirs);
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			if let Some(watch) = &watch {
 				for (path, ..) in &now {
 					if last.binary_search_by(|entry| entry.0.cmp(path)).is_err() {
@@ -1128,9 +1128,9 @@ impl Watcher {
 					}
 				}
 			}
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			let file_event = !changed_files.is_empty();
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			let file_event = false;
 			let at = Instant::now();
 			if file_event || now != last {
@@ -1142,14 +1142,14 @@ impl Watcher {
 				wake.wake();
 			}
 			last = now;
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			let poll_interval = if all_live { SAFETY_POLL } else { FALLBACK_POLL };
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			let poll_interval = SAFETY_POLL;
 			if at >= safety {
 				safety = at + poll_interval;
 			} else {
-				#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+				#[cfg(desktop)]
 				{
 					safety = safety.min(at + poll_interval);
 				}

@@ -37,7 +37,7 @@ use crate::{
 /// Whether this build's browser blocks keep their pages in website data
 /// stores of their choosing (the chip, its menu, Settings › General ›
 /// Browser).
-pub const STORES: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+pub const STORES: bool = cfg!(any(target_os = "macos", linux_desktop));
 
 /// What browser block `id`'s profile chip says; `None` hides it (a build
 /// without stores, the peek's page, no browser block).

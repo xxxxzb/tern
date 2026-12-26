@@ -485,7 +485,7 @@ fn back_label(app: &Tern) -> Option<String> {
 }
 
 /// Explains why no sessions are open and offers the same rollback as Settings.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub(super) fn recovery(app: &mut Tern) {
 	use stencil_window::system::{DialogResult, MessageBox, MessageKind};
 
@@ -529,7 +529,7 @@ pub(super) const fn recovering(app: &Tern) -> bool {
 }
 
 fn restore_sessions(app: &mut Tern) {
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	if std::mem::take(&mut app.desktop.update.recovering) {
 		app.session
 			.restore_windows(update::restored_windows().unwrap_or_default());
@@ -537,7 +537,7 @@ fn restore_sessions(app: &mut Tern) {
 		start(app, app.service_wake(Capability::Update));
 		app.render();
 	}
-	#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+	#[cfg(not(desktop))]
 	let _ = app;
 }
 

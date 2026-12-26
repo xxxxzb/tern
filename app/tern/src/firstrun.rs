@@ -47,14 +47,14 @@
 //! registering again changes nothing that is current and takes back what an
 //! older build wrote and this one no longer does. It never makes one.
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 use std::{fs, io};
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 use stencil_os::fs::LinkTo;
 
 /// What [`integrate`] does with Tern's integration with the system.
@@ -71,14 +71,14 @@ pub enum Integration {
 }
 
 /// Settings › General › System's switch: its label and what it covers.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn integration_switch() -> (std::borrow::Cow<'static, str>, std::borrow::Cow<'static, str>) {
 	#[cfg(target_os = "macos")]
 	let labels = (
 		stencil_i18n::tr!("core.firstrun.command_line"),
 		stencil_i18n::tr!("core.firstrun.command_line_hint"),
 	);
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	let labels = (
 		stencil_i18n::tr!("core.firstrun.desktop_integration"),
 		stencil_i18n::tr!("core.firstrun.desktop_integration_hint"),
@@ -412,7 +412,7 @@ fn worker(how: Integration, work: impl FnOnce() + Send + 'static) {
 /// the shared ones (on macOS Homebrew's on Intel, then on Apple silicon).
 /// The shared ones take a link only where this user may write: nothing is
 /// ever linked as root.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 pub(crate) fn bin_dirs(home: &Path) -> Vec<PathBuf> {
 	let mut dirs = vec![home.join(".local/bin"), home.join("bin"), PathBuf::from("/usr/local/bin")];
 	if cfg!(target_os = "macos") {
@@ -493,7 +493,7 @@ fn stale_link<'a>(
 
 /// Removes every `tern` link to `exe` in [`bin_dirs`] (anything else there
 /// stays).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 fn unlink_command_line(exe: &Path, home: &Path) {
 	for at in bin_dirs(home).into_iter().map(|dir| dir.join("tern")) {
 		match unlink(exe, &at) {
@@ -508,7 +508,7 @@ fn unlink_command_line(exe: &Path, home: &Path) {
 
 /// Where a `PATH` runs a command and where a link to it could go
 /// ([`link_dirs`]).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Placement<'a> {
 	/// The folders of the candidates on the `PATH`, best first: those
@@ -531,7 +531,7 @@ pub(crate) struct Placement<'a> {
 /// `replace_dead` as [`link_action`] takes it. A folder the `PATH` names
 /// again (as is, or by another path to it) runs nothing more: the second
 /// copy of the link is no other command.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 pub(crate) fn link_dirs<'a>(
 	path: &str,
 	dirs: &'a [PathBuf],
@@ -580,7 +580,7 @@ pub(crate) fn link_dirs<'a>(
 /// Integrates Tern with the desktop (its entries and the
 /// `~/.local/bin/tern` link), or takes that back, on a worker thread;
 /// failures are logged.
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 pub fn integrate(how: Integration) {
 	if how == Integration::Refresh && crate::commit().is_none() {
 		return;
@@ -661,7 +661,7 @@ pub fn registered() -> bool {
 ///
 /// # Errors
 /// The folder can't be created or the link can't be made there.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 pub(crate) fn link(exe: &Path, at: &Path, replace_dead: bool) -> io::Result<bool> {
 	let (Some(bin), Some(_)) = (at.parent(), at.file_name()) else {
 		return Ok(false);
@@ -682,7 +682,7 @@ pub(crate) fn link(exe: &Path, at: &Path, replace_dead: bool) -> io::Result<bool
 ///
 /// # Errors
 /// The new link can't be made or renamed into place.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 fn replace_link(exe: &Path, at: &Path) -> io::Result<()> {
 	let (Some(bin), Some(name)) = (at.parent(), at.file_name()) else {
 		return Err(io::ErrorKind::InvalidInput.into());
@@ -698,7 +698,7 @@ fn replace_link(exe: &Path, at: &Path) -> io::Result<()> {
 ///
 /// # Errors
 /// The link can't be removed.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 pub(crate) fn unlink(exe: &Path, at: &Path) -> io::Result<bool> {
 	if link_action(at, exe, false) != Link::Linked {
 		return Ok(false);
@@ -708,18 +708,18 @@ pub(crate) fn unlink(exe: &Path, at: &Path) -> io::Result<bool> {
 
 /// Package managers' stores, whose paths change with every version of a
 /// package ([`in_store`]).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 const STORES: [&str; 2] = ["/nix/store", "/gnu/store"];
 
 /// Whether `exe` (canonical) runs from a package manager's store
 /// ([`STORES`]).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 pub(crate) fn in_store(exe: &Path) -> bool {
 	STORES.iter().any(|store| exe.starts_with(store))
 }
 
 /// What to do with a command-line link to an executable.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Link {
 	/// Nothing is there: link it.
@@ -736,7 +736,7 @@ pub(crate) enum Link {
 /// a path that is gone is replaced when `replace_dead` (Tern's own, which
 /// an older Tern there may have left), else kept like any link Tern didn't
 /// make.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 pub(crate) fn link_action(link: &Path, exe: &Path, replace_dead: bool) -> Link {
 	match link.symlink_metadata() {
 		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Link::Create,

@@ -349,6 +349,8 @@ pub struct Host {
 	/// A reconnecting cloud host's lifecycle worker and displayed link.
 	#[cfg(desktop)]
 	cloud_resume:      CloudResume,
+	#[cfg(target_env = "ohos")]
+	restore_retry:     RestoreRetry,
 	/// Its last connection attempt failed in a way setting the machine up
 	/// over SSH may fix (no answer, refused, nothing to log in with): the
 	/// Add remote host dialog offers that.
@@ -427,6 +429,44 @@ pub struct HostLink {
 	/// Its daemon; `None` while connecting, after a failure or (local)
 	/// without a daemon.
 	pub(super) client:      Option<Client>,
+}
+
+/// A saved host has no client to check until its first handshake succeeds.
+#[cfg(any(target_env = "ohos", all(test, native)))]
+#[derive(Debug, Default)]
+enum RestoreRetry {
+	#[default]
+	Idle,
+	Dialing,
+	NetworkReturned,
+	Waiting,
+}
+
+#[cfg(any(target_env = "ohos", all(test, native)))]
+impl RestoreRetry {
+	fn network_changed(&mut self, available: bool) -> bool {
+		match (&*self, available) {
+			(Self::Waiting, true) => {
+				*self = Self::Idle;
+				return true;
+			},
+			(Self::Dialing, true) => *self = Self::NetworkReturned,
+			(Self::NetworkReturned, false) => *self = Self::Dialing,
+			_ => {},
+		}
+		false
+	}
+
+	fn finished(&mut self, error: Option<&ConnectError>) -> bool {
+		let attempt = std::mem::take(self);
+		if matches!(error, Some(ConnectError::Unreachable(_))) {
+			if matches!(attempt, Self::NetworkReturned) {
+				return true;
+			}
+			*self = Self::Waiting;
+		}
+		false
+	}
 }
 
 /// A host's id block and the structure the window last published there.
@@ -699,6 +739,8 @@ impl Host {
 			new_session: false,
 			#[cfg(desktop)]
 			cloud_resume: CloudResume::default(),
+			#[cfg(target_env = "ohos")]
+			restore_retry: RestoreRetry::Idle,
 			settable: false,
 			changed_key: None,
 			staged: None,
@@ -1527,7 +1569,7 @@ impl Session {
 	/// keys or network. Returns its id.
 	///
 	/// # Errors
-	/// When every host slot is taken.
+	/// When every host slot is taken or HarmonyOS cannot save the host's pins.
 	pub fn pair_host(&mut self, link: &remote::pair::Link) -> Result<HostId, String> {
 		let spec = link.spec();
 		let address = spec.to_string();
@@ -1552,9 +1594,14 @@ impl Session {
 			};
 		}
 		// Every way pinned to the key is one connecting tries.
-		let mut pins = vec![spec.authority()];
-		pins.extend(link.addr_specs().map(|s| s.authority()));
+		#[cfg(target_env = "ohos")]
+		for way in std::iter::once(spec.clone()).chain(link.addr_specs()) {
+			remote::trust(&way, &link.fingerprint).map_err(|e| e.to_string())?;
+		}
+		#[cfg(not(target_env = "ohos"))]
 		if let Some(path) = remote::known_hosts_path() {
+			let mut pins = vec![spec.authority()];
+			pins.extend(link.addr_specs().map(|s| s.authority()));
 			let known = stencil_net::pins::KnownHosts::at(path);
 			for authority in &pins {
 				if let Err(error) = known.trust(authority, &link.fingerprint) {
@@ -1581,6 +1628,10 @@ impl Session {
 			return;
 		};
 		host.link.state = HostState::Connecting;
+		#[cfg(target_env = "ohos")]
+		{
+			host.restore_retry = RestoreRetry::Idle;
+		}
 		host.settable = false;
 		host.changed_key = None;
 		let tx = self.daemon.attempts.tx.clone();
@@ -1595,9 +1646,15 @@ impl Session {
 			stencil_thread::Builder::new("tern-pair", stencil_thread::Qos::User).spawn(move || {
 				let _span = tracing::debug_span!("remote_pair", host = id).entered();
 				// The key the host authorizes: the first one offered.
+				#[cfg(target_env = "ohos")]
+				let mut result = crate::device::key(&secrets)
+					.map_err(|e| ConnectError::NoCredentials(crate::device::unavailable(&e)))
+					.and_then(|_| remote::connect_with(&spec, &options));
+				#[cfg(not(target_env = "ohos"))]
 				if let Err(error) = crate::device::key(&secrets) {
 					tracing::warn!(error = %error, "no device key to pair with");
 				}
+				#[cfg(not(target_env = "ohos"))]
 				let mut result = remote::connect_with(&spec, &options);
 				// The host refuses a code it already took, though the key it
 				// authorized then logs in: an attempt that reached it and ran
@@ -1782,6 +1839,8 @@ impl Session {
 			new_session: false,
 			#[cfg(hosts)]
 			cloud_resume: CloudResume::default(),
+			#[cfg(target_env = "ohos")]
+			restore_retry: RestoreRetry::Idle,
 			settable: false,
 			changed_key: None,
 			staged: None,
@@ -2011,6 +2070,25 @@ impl Session {
 		self.open_tab_running(self.space, remote_home(), Some(command));
 	}
 
+	#[cfg(target_env = "ohos")]
+	fn poll_network(&mut self) -> bool {
+		let Some(available) = crate::NETWORK_CHANGED.lock().take() else {
+			return false;
+		};
+		let mut retry = Vec::new();
+		for host in &mut self.hosts {
+			if let Some(client) = host.link.client() {
+				client.check_link();
+			} else if host.restore_retry.network_changed(available) {
+				retry.push(host.id);
+			}
+		}
+		for &id in &retry {
+			self.connect_host(id, ConnectReason::Restore);
+		}
+		!retry.is_empty()
+	}
+
 	/// Starts connecting to remote host `id` on a worker thread.
 	fn connect_host(&mut self, id: HostId, reason: ConnectReason) {
 		tracing::debug!(host = id, "remote daemon connection requested");
@@ -2023,6 +2101,13 @@ impl Session {
 			return;
 		};
 		host.link.state = HostState::Connecting;
+		#[cfg(target_env = "ohos")]
+		{
+			host.restore_retry = match reason {
+				ConnectReason::Restore => RestoreRetry::Dialing,
+				_ => RestoreRetry::Idle,
+			};
+		}
 		host.settable = false;
 		host.changed_key = None;
 		if host.picked.is_none() && !ephemeral {
@@ -2499,13 +2584,15 @@ impl Session {
 		}
 	}
 
-	/// Applies finished connection attempts; true when any finished.
+	/// Whether finished attempts or network changes updated any host.
 	pub(super) fn poll_attempts(&mut self) -> bool {
 		let mut attempts: Vec<Attempt> = Vec::new();
 		while let Ok(attempt) = self.daemon.attempts.rx.try_recv() {
 			attempts.push(attempt);
 		}
 		let changed = !attempts.is_empty();
+		#[cfg(target_env = "ohos")]
+		let changed = self.poll_network() || changed;
 		for attempt in attempts {
 			let (host, result, reason, paired) = match attempt {
 				Attempt::Finished { host, reason, result } => (host, result, reason, None),
@@ -2537,11 +2624,24 @@ impl Session {
 					continue;
 				},
 			};
-			if self.host(host).is_none() {
+			let current = self.host_mut(host);
+			#[cfg(target_env = "ohos")]
+			let current = current.filter(|h| {
+				!matches!(reason, ConnectReason::Restore)
+					|| matches!(h.restore_retry, RestoreRetry::Dialing | RestoreRetry::NetworkReturned)
+			});
+			if current.is_none() {
 				// Canceled while connecting.
 				if let Ok((client, _)) = result {
 					client.detach();
 				}
+				continue;
+			}
+			#[cfg(target_env = "ohos")]
+			if matches!(reason, ConnectReason::Restore)
+				&& current.is_some_and(|h| h.restore_retry.finished(result.as_ref().err()))
+			{
+				self.connect_host(host, ConnectReason::Restore);
 				continue;
 			}
 			match result {

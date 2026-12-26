@@ -470,7 +470,7 @@ pub fn types(dir: &str) -> io::Result<PathBuf> {
 /// # Errors
 /// When `dir` holds no valid package, there is no scenario to run, or this
 /// executable cannot be started.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn test(
 	dir: &str,
 	scenarios: &[&str],

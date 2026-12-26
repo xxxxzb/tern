@@ -1543,7 +1543,7 @@ mod tests {
 				assert_eq!(text.contains(label.as_ref()), expected, "{label}");
 			}
 		};
-		let local = cfg!(any(target_os = "macos", target_os = "linux"));
+		let local = cfg!(any(target_os = "macos", linux_desktop));
 		shown(&app, local);
 
 		let host = app.session.stage_host("me@devbox").unwrap();
