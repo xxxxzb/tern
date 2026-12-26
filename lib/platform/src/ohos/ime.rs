@@ -10,7 +10,7 @@ use std::{
 use parking_lot::Mutex;
 
 use self::{
-	editor::{Editor, MAX_TEXT_LENGTH, Target, tap},
+	editor::{Delete, Editor, MAX_TEXT_LENGTH, Target, tap},
 	ffi::*,
 };
 use crate::{EditCommand, Event, Key, PointerType, TextInput};
@@ -339,11 +339,17 @@ extern "C" fn status(proxy: Proxy, status: i32) {
 }
 
 extern "C" fn delete_forward(proxy: Proxy, count: i32) {
-	with_session(proxy, |s| s.editor.delete(s.target, true, count, events(s.id)));
+	with_session(proxy, |s| {
+		s.editor
+			.delete(s.target, Delete::Forward, count, events(s.id))
+	});
 }
 
 extern "C" fn delete_backward(proxy: Proxy, count: i32) {
-	with_session(proxy, |s| s.editor.delete(s.target, false, count, events(s.id)));
+	with_session(proxy, |s| {
+		s.editor
+			.delete(s.target, Delete::Backward, count, events(s.id))
+	});
 }
 
 extern "C" fn enter(proxy: Proxy, _: i32) {

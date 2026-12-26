@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use super::editor::{Editor, Target};
+use super::editor::{Delete, Editor, Target};
 use crate::{Event, Key, TextField, TextInput};
 
 fn utf16(text: &str) -> Vec<u16> {
@@ -82,7 +82,7 @@ fn deleting_or_cancelling_a_preview_does_not_edit_the_terminal() {
 	assert!(!e.preview(&utf16("x"), 2, 2, send));
 	assert!(!e.preview(&utf16("x"), -1, 1, send));
 	e.move_cursor(3, send);
-	e.delete(Target::Terminal, false, 1, send);
+	e.delete(Target::Terminal, Delete::Forward, 1, send);
 	assert!(e.preview(&[], -1, -1, send));
 	e.finish(Target::Terminal, send);
 	assert_eq!(events.take(), [
@@ -110,8 +110,8 @@ fn selection_and_replacement_use_field_bytes_and_surrounding_utf16() {
 	assert_eq!(events.take(), [Event::SelectText { anchor: 7, focus: 3 }, Event::Text("中".into())]);
 	assert_eq!(e.surrounding(true, 2), utf16("甲中"));
 	assert_eq!(e.surrounding(false, 1), utf16("乙"));
-	e.delete(Target::Field, true, 1, send);
-	e.delete(Target::Field, false, 1, send);
+	e.delete(Target::Field, Delete::Backward, 1, send);
+	e.delete(Target::Field, Delete::Forward, 1, send);
 	assert_eq!(taps(&events.take()), [Key::Backspace, Key::Delete]);
 	assert_eq!(e.surrounding(true, 5), utf16("甲"));
 	assert!(e.surrounding(false, 5).is_empty());
@@ -122,7 +122,7 @@ fn deleting_multiple_units_selects_the_whole_range_before_one_backspace() {
 	let mut e = Editor::default();
 	let events = RefCell::new(Vec::new());
 	e.sync(&field("甲😀乙", (10, 10)));
-	e.delete(Target::Field, true, 3, |ev| events.borrow_mut().push(ev));
+	e.delete(Target::Field, Delete::Backward, 3, |ev| events.borrow_mut().push(ev));
 	let events = events.take();
 	assert_eq!(events[0], Event::SelectText { anchor: 3, focus: 10 });
 	assert_eq!(taps(&events[1..]), [Key::Backspace]);
@@ -148,8 +148,8 @@ fn terminal_receives_key_pairs_and_multiline_paste_stays_text() {
 	let mut e = Editor::default();
 	let events = RefCell::new(Vec::new());
 	let send = |ev| events.borrow_mut().push(ev);
-	e.delete(Target::Terminal, true, 1, send);
-	e.delete(Target::Terminal, false, 1, send);
+	e.delete(Target::Terminal, Delete::Backward, 1, send);
+	e.delete(Target::Terminal, Delete::Forward, 1, send);
 	e.move_cursor(4, send);
 	e.insert(Target::Terminal, &utf16("\n"), send);
 	assert_eq!(taps(&events.take()), [Key::Backspace, Key::Delete, Key::Right, Key::Enter]);
@@ -183,7 +183,7 @@ fn secrets_are_never_read_back() {
 	assert_eq!(events.take(), [Event::Text("密".into())]);
 	let send = |ev| events.borrow_mut().push(ev);
 	e.move_cursor(3, send);
-	e.delete(Target::of(&input), true, 2, send);
+	e.delete(Target::of(&input), Delete::Backward, 2, send);
 	assert_eq!(taps(&events.take()), [Key::Left, Key::Backspace, Key::Backspace]);
 	assert!(e.surrounding(true, 8).is_empty());
 	assert!(e.surrounding(false, 8).is_empty());
@@ -202,5 +202,16 @@ fn cursor_queries_follow_moves_and_empty_replacements_before_the_next_frame() {
 	assert_eq!(events.take(), [Event::SelectText { anchor: 3, focus: 7 }]);
 	e.insert(Target::Field, &[], send);
 	assert_eq!(e.surrounding(false, 10), utf16("A"));
+	assert_eq!(taps(&events.take()), [Key::Backspace]);
+}
+
+#[test]
+fn backspace_removes_the_character_before_the_caret() {
+	let mut e = Editor::default();
+	e.sync(&field("a中b", (4, 4)));
+	let events = RefCell::new(Vec::new());
+	e.delete(Target::Field, Delete::Backward, 1, |ev| events.borrow_mut().push(ev));
+	assert_eq!(e.surrounding(true, 4), utf16("a"));
+	assert_eq!(e.surrounding(false, 4), utf16("b"));
 	assert_eq!(taps(&events.take()), [Key::Backspace]);
 }

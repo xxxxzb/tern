@@ -11,6 +11,12 @@ pub(super) enum Target {
 	Secret,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delete {
+	Backward,
+	Forward,
+}
+
 impl Target {
 	pub(super) const fn of(input: &TextInput) -> Self {
 		if input.secret {
@@ -191,7 +197,7 @@ impl Editor {
 		self.cancel(&emit);
 		if text.is_empty() {
 			if !self.selection.is_empty() {
-				self.delete(target, true, 1, emit);
+				self.delete(target, Delete::Backward, 1, emit);
 			}
 			return;
 		}
@@ -210,10 +216,17 @@ impl Editor {
 		emit(Event::Text(value));
 	}
 
-	pub(super) fn delete(&mut self, target: Target, before: bool, count: i32, emit: impl Fn(Event)) {
+	pub(super) fn delete(
+		&mut self,
+		target: Target,
+		direction: Delete,
+		count: i32,
+		emit: impl Fn(Event),
+	) {
 		if count <= 0 {
 			return;
 		}
+		let before = direction == Delete::Backward;
 		let mut range = self.selection.clone();
 		if range.is_empty() {
 			if before {
