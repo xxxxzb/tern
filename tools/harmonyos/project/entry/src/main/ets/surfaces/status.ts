@@ -1,3 +1,4 @@
+const cardLifetime = 30 * 60 * 1000;
 const links: string[] = ['online', 'partial', 'offline', 'unpaired', 'pending'];
 const states: string[] = ['unknown', 'idle', 'running', 'waiting', 'failed', 'finished'];
 
@@ -41,6 +42,10 @@ export class CardStatus {
     return status;
   }
 
+  fresh(now: number, lifetime: number = cardLifetime): boolean {
+    return this.at > 0 && now >= this.at && (this.connection === 'unpaired' || now - this.at < lifetime);
+  }
+
   sameCounts(other: CardStatus): boolean {
     return this.connection === other.connection && this.attention === other.attention &&
       this.running === other.running && this.finished === other.finished;
@@ -70,7 +75,7 @@ export class TaskStatus {
       this.current = current;
       this.changedAt = card.at;
     }
-    if (card.sameCounts(this.card)) {
+    if (card.sameCounts(this.card) && (card.at === 0 || this.card.fresh(at, cardLifetime / 2))) {
       return false;
     }
     this.card = card;

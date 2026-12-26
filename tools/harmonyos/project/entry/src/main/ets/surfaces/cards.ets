@@ -31,7 +31,8 @@ export function trackCard(context: common.BaseContext, id: string, present: bool
   }
 }
 
-function binding(card: CardStatus): formBindingData.FormBindingData {
+function binding(snapshot: CardStatus): formBindingData.FormBindingData {
+  const card = snapshot.fresh(Date.now()) ? snapshot : new CardStatus();
   return formBindingData.createFormBindingData({
     connection: card.connection,
     attention: card.attention,

@@ -18,7 +18,6 @@ Bun.plugin({
 });
 
 const stored = new Map<string, unknown>();
-const updates: string[] = [];
 const permission = mock(async () => ({ authResults: [-1] }));
 const start = mock(async () => {});
 const bind = mock(async (_view: object, _ball: object, _params: object) => {});
@@ -35,11 +34,12 @@ mock.module('tasks-@kit.ArkData', () => ({ preferences: {
     getAllSync: () => Object.fromEntries(stored)
   })
 } }));
+const updateForm = mock(async (_id: string, _data: object) => {});
 mock.module('tasks-@kit.FormKit', () => ({
   FormExtensionAbility: class { context = {}; },
   formInfo: { FormParam: { IDENTITY_KEY: 'identity' } },
   formBindingData: { createFormBindingData: (data: object) => data },
-  formProvider: { updateForm: async (id: string) => { updates.push(id); } }
+  formProvider: { updateForm }
 }));
 mock.module('tasks-@kit.PerformanceAnalysisKit', () => ({ hilog: { warn() {} } }));
 mock.module('tasks-@kit.ArkUI', () => ({ floatingBall: {
@@ -65,8 +65,27 @@ const { publishCards } = await import('./project/entry/src/main/ets/surfaces/car
 const { default: Form } = await import('./project/entry/src/main/ets/surfaces/TaskFormAbility.ets');
 const { TaskFloat } = await import('./project/entry/src/main/ets/surfaces/TaskFloat.ets');
 
+test('scheduled refresh and new cards clear stale or future counts without republishing the snapshot', () => {
+  const form = new Form();
+  const id = '123';
+  const want = { parameters: { identity: id } };
+  const unknown = { connection: 'unknown', attention: '', running: '', finished: '', updated: '' };
+  for (const at of [Date.now() - 30 * 60 * 1000, Date.now() + 60_000]) {
+    const snapshot = CardStatus.read(['partial', '4', '5', '6'], at).encode();
+    stored.set('snapshot', snapshot);
+    expect(form.onAddForm(want)).toEqual(unknown);
+    updateForm.mockClear();
+    form.onUpdateForm(id);
+    expect(updateForm).toHaveBeenCalledWith(id, unknown);
+    expect(stored.get('snapshot')).toBe(snapshot);
+  }
+  form.onRemoveForm(id);
+  stored.clear();
+});
+
 test('only active cards receive updates, preserving adjacent 64-bit form IDs', async () => {
   const form = new Form();
+  updateForm.mockClear();
   const publish = () => publishCards({}, CardStatus.read(['online', '1', '2', '3'], Date.now()));
   await publish();
   const first = '9223372036854775806';
@@ -77,7 +96,7 @@ test('only active cards receive updates, preserving adjacent 64-bit form IDs', a
   await publish();
   form.onRemoveForm(second);
   await publish();
-  expect(updates).toEqual([second]);
+  expect(updateForm.mock.calls.map(([id]) => id)).toEqual([second]);
 });
 
 test('Float View needs a foreground tap and consent that still belongs to that window', async () => {

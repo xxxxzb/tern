@@ -50,7 +50,7 @@ struct TaskCard {
       })
       Divider().color($r('app.color.task_rule')).strokeWidth(1)
       Row() {
-        Text($r('app.string.tasks_agent')).fontSize(13).fontColor($r('app.color.task_ink')).maxLines(1)
+        Text($r('app.string.shortcut_agent')).fontSize(13).fontColor($r('app.color.task_ink')).maxLines(1)
           .layoutWeight(1).height('100%').textAlign(TextAlign.Center)
           .onClick(() => {
             postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { ternRoute: 'agent' } });
@@ -60,11 +60,19 @@ struct TaskCard {
           .onClick(() => {
             postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { ternRoute: 'terminal' } });
           })
-        Text($r('app.string.tasks_scan')).fontSize(13).fontColor($r('app.color.task_ink')).maxLines(1)
-          .layoutWeight(1).height('100%').textAlign(TextAlign.Center)
-          .onClick(() => {
-            postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { ternRoute: 'scan' } });
-          })
+        if (this.connection === 'unpaired') {
+          Text($r('app.string.shortcut_scan')).fontSize(13).fontColor($r('app.color.task_ink')).maxLines(1)
+            .layoutWeight(1).height('100%').textAlign(TextAlign.Center)
+            .onClick(() => {
+              postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { ternRoute: 'scan' } });
+            })
+        } else {
+          Text($r('app.string.tasks_approvals')).fontSize(13).fontColor($r('app.color.task_ink')).maxLines(1)
+            .layoutWeight(1).height('100%').textAlign(TextAlign.Center)
+            .onClick(() => {
+              postCardAction(this, { action: 'router', abilityName: 'EntryAbility', params: { ternRoute: 'attention' } });
+            })
+        }
       }.width('100%').height('29%')
     }.width('100%').height('100%').padding({ top: 8, left: 14, right: 14, bottom: 4 })
     .backgroundColor($r('app.color.task_surface'))

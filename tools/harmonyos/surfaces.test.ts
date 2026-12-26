@@ -29,6 +29,20 @@ describe('HarmonyOS task surfaces', () => {
     expect(CardStatus.decode(status.card.encode())).toEqual(status.card);
   });
 
+  test('new reports renew unchanged counts before expiry and after a clock rollback', () => {
+    const status = new TaskStatus();
+    const report = ['online', '2', '1', '0', 'waiting'];
+    status.update(report, now);
+    const renewal = now + 15 * 60 * 1000;
+    expect(status.update(report, renewal - 1)).toBe(false);
+    expect(status.update(report, renewal)).toBe(true);
+    expect(status.card.at).toBe(renewal);
+    expect(status.update(report, renewal + 30 * 60 * 1000)).toBe(true);
+    expect(status.changedAt).toBe(now);
+    expect(status.update(report, now)).toBe(true);
+    expect(status.card.at).toBe(now);
+  });
+
   test('disconnect clears both surfaces even if the last counters are repeated', () => {
     const status = new TaskStatus();
     status.update(['online', '3', '2', '1', 'waiting'], now);
