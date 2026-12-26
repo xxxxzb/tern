@@ -1425,9 +1425,10 @@
 				justify-content: center;
 			}
 			.hl-wait {
-				flex: 1;
+				flex: 1 0 auto;
 				align-self: center;
 				justify-content: center;
+				padding: 16px;
 			}
 			.hl-card:not(.hl-wait) .hl-ring {
 				margin-top: auto;
@@ -1498,8 +1499,9 @@
 			}
 		}
 		@media (max-height: 620px) {
-			.tn-hello:not([hidden]) .hl-card:not(.hl-wait) {
-				.hl-ring {
+			.tn-hello:not([hidden]) .hl-card {
+				.hl-ring,
+				.lk-cold-ring {
 					display: none;
 				}
 				.hl-t {
