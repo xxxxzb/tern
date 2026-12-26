@@ -160,6 +160,8 @@ pub struct Notices {
 	/// a phone answers an approval from a notification's button only for
 	/// these ([`own`]).
 	shown:   Vec<u64>,
+	#[cfg(target_env = "ohos")]
+	routes:  HashMap<u64, String>,
 	/// Permission to notify was asked for ahead ([`asks_ahead`]).
 	#[cfg(not(hosts))]
 	asked:   bool,
@@ -295,6 +297,21 @@ pub fn sync(app: &mut Tern) {
 		{
 			app.notices.shown.push(pane);
 		}
+		#[cfg(target_env = "ohos")]
+		let notification = {
+			let mut notification = notification;
+			if let Some(pane) = pane_of(&notification.id)
+				&& let Some(route) = app.session.notice_id(pane)
+			{
+				if let Some(old) = app.notices.routes.insert(pane, route.clone())
+					&& old != route
+				{
+					app.system.remove_notification(&old);
+				}
+				notification.id = route;
+			}
+			notification
+		};
 		app.system.notify(notification);
 	}
 	if from < next
@@ -305,10 +322,18 @@ pub fn sync(app: &mut Tern) {
 		let (key, sound) = CHIME;
 		app.system.play_sound(key, sound);
 	}
-	let desktop = app.notices.phase.is_none();
+	let desktop = app.notices.phase.is_none() || cfg!(target_env = "ohos");
 	for (pane, last) in outlived(&app.session, &mut app.notices.posted) {
+		#[cfg(target_env = "ohos")]
+		if let Some(route) = app.notices.routes.remove(&pane) {
+			app.system.remove_notification(&route);
+			app.notices.shown.retain(|&id| id != pane);
+			continue;
+		}
 		if desktop && !last.answered {
 			app.system.remove_notification(&id(pane));
+			#[cfg(target_env = "ohos")]
+			app.notices.shown.retain(|&id| id != pane);
 		}
 	}
 }
@@ -349,6 +374,11 @@ pub fn phase(app: &mut Tern, phase: AppPhase) {
 		.partition::<Vec<_>, _>(|&pane| in_sight(&app.session, pane));
 	app.notices.shown = kept;
 	for pane in seen {
+		#[cfg(target_env = "ohos")]
+		if let Some(route) = app.notices.routes.remove(&pane) {
+			app.system.remove_notification(&route);
+			continue;
+		}
 		app.system.remove_notification(&id(pane));
 	}
 }
@@ -484,6 +514,16 @@ const fn calls(alert: Alert, agents: &AgentSettings) -> bool {
 /// anything else brings Tern forward, this window in front, on that pane.
 /// False for another notification.
 pub fn clicked(app: &mut Tern, id: &str, action: Option<&str>) -> bool {
+	#[cfg(any(target_env = "ohos", all(test, native)))]
+	if (cfg!(target_env = "ohos") || id.starts_with("pane:ohos:"))
+		&& let Some(route) = crate::session::routes::Route::notification(id)
+	{
+		app.session.request_route(route);
+		app.system.activate_app();
+		app.notices.raise = true;
+		app.ui.wake_at(app.ui.now);
+		return true;
+	}
 	let Some(pane) = pane_of(id) else {
 		return false;
 	};
@@ -542,6 +582,14 @@ pub fn take_raise(app: &mut Tern) -> bool {
 	std::mem::take(&mut app.notices.raise)
 }
 
+#[cfg(any(test, target_env = "ohos"))]
+fn session_group(s: &Session, pane: u64) -> Option<String> {
+	let space = s.space_of(s.pane_tab(pane)?.space)?;
+	let host = s.host(host_of(pane))?;
+	let key = format!("{}\0{}", host.address(), space.key);
+	Some(format!("{:016x}", stencil_hash::stable_hash(key.as_bytes())))
+}
+
 /// The notification for entry `e`; `None` once its pane is gone.
 fn notification(s: &Session, e: &Entry) -> Option<Notification> {
 	let row = Row::of(s, e)?;
@@ -555,6 +603,8 @@ fn notification(s: &Session, e: &Entry) -> Option<Notification> {
 	let actions = approval(s, row.pane).map_or_default(|a| a.actions());
 	Some(Notification {
 		id: id(row.pane),
+		#[cfg(target_env = "ohos")]
+		group: session_group(s, row.pane),
 		title: without_icons(row.label),
 		subtitle: session,
 		body,
@@ -719,6 +769,8 @@ mod tests {
 		s.record(pane, Alert::Waiting, String::from("Allow edit?"));
 		assert_eq!(due(&s, from, false, &[], &mut HashMap::new()), [Notification {
 			id: format!("pane:{pane}"),
+			#[cfg(target_env = "ohos")]
+			group: session_group(&s, pane),
 			title: label,
 			subtitle: Some(String::from("api")),
 			body: String::from("Waiting for you: Allow edit?"),
@@ -737,6 +789,39 @@ mod tests {
 			due(&s, s.inbox.next(), false, &[], &mut HashMap::new()).is_empty(),
 			"each entry posts once"
 		);
+	}
+
+	#[test]
+	fn same_named_sessions_stay_separate_and_tabs_share_a_group() {
+		let mut s = session(agents(true, true));
+		s.new_space(Some(String::from("private project")));
+		let first = session_group(&s, s.focus_id().unwrap()).unwrap();
+		assert!(!first.contains("private project"));
+		s.new_tab();
+		assert_eq!(session_group(&s, s.focus_id().unwrap()), Some(first.clone()));
+		s.new_space(Some(String::from("private project")));
+		assert_ne!(session_group(&s, s.focus_id().unwrap()).unwrap(), first);
+	}
+
+	#[test]
+	fn host_resolving_a_wait_retires_only_the_matching_notification() {
+		let mut s = session(agents(true, true));
+		let first = s.focus_id().unwrap();
+		s.new_tab();
+		let second = s.focus_id().unwrap();
+		let from = s.inbox.next();
+		s.record_status_wait(first, None);
+		s.record_status_wait(second, None);
+		let mut posted = HashMap::new();
+		assert_eq!(due(&s, from, false, &[], &mut posted).len(), 2);
+		s.resolve_status_wait(first);
+		assert_eq!(
+			outlived(&s, &mut posted)
+				.map(|(pane, _)| pane)
+				.collect::<Vec<_>>(),
+			[first]
+		);
+		assert!(posted.contains_key(&second));
 	}
 
 	#[test]

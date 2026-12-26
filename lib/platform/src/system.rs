@@ -328,7 +328,10 @@ pub struct Notification {
 	pub actions:  Vec<NotificationAction>,
 	/// Posts without a sound.
 	pub silent:   bool,
-	/// The category it is filed under (Android; ignored elsewhere).
+	/// Optional grouping key for the notification center.
+	#[cfg(target_env = "ohos")]
+	pub group:    Option<String>,
+	/// Category and urgency (Android and HarmonyOS).
 	pub channel:  Option<NotificationChannel>,
 }
 
@@ -383,6 +386,8 @@ pub enum PushService {
 	},
 	/// Firebase Cloud Messaging (Android).
 	Fcm,
+	/// Huawei Push Kit (HarmonyOS).
+	Huawei,
 }
 
 /// This device's address at its push service, the answer to

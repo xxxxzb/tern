@@ -206,7 +206,7 @@ pub struct HostWant<L> {
 #[derive(Clone, Debug)]
 pub struct Want<L> {
 	/// The gateway's origin ([`gateway::origin`]), or why the one set
-	/// cannot be used (nothing is registered or revoked then).
+	/// cannot be used (no gateway is contacted then).
 	pub gateway:     Result<String, String>,
 	/// The app's id at the push service (APNs' topic).
 	pub bundle:      String,
@@ -330,6 +330,30 @@ struct Stored {
 	/// Registrations that were replaced (another gateway or push service)
 	/// and are still to be deleted where they were made.
 	retired: Vec<Device>,
+	/// HarmonyOS host revocations (address, grant id), independent of gateway
+	/// cleanup.
+	#[serde(skip_serializing_if = "Vec::is_empty")]
+	revokes: Vec<(String, String)>,
+}
+
+impl Stored {
+	/// Whether the current registration requires explicit gateway consent.
+	fn harmonyos(&self) -> bool {
+		self
+			.device
+			.as_ref()
+			.is_some_and(|d| d.platform == "harmonyos")
+	}
+
+	/// Keep only the address and id if a HarmonyOS grant cannot be revoked yet.
+	fn revoke_host<L: Link>(&mut self, want: &Want<L>, grant: &Grant) {
+		let link = want.link(&grant.host);
+		if self.harmonyos() && !link.is_some_and(Link::pushes) {
+			self.revokes.push((grant.host.clone(), grant.grant.clone()));
+		} else if let Some(link) = link {
+			link.revoke(&grant.grant);
+		}
+	}
 }
 
 /// What a host was handed on which connection: handed again when any of it
@@ -585,12 +609,27 @@ impl<S: Store> Machine<S> {
 		net: &mut impl Transport,
 	) -> Result<(), String> {
 		self.load()?;
+		let revokes = &mut self.state().revokes;
+		let pending = revokes.len();
+		revokes.retain(|(host, grant)| {
+			let Some(link) = want.link(host).filter(|link| link.pushes()) else {
+				return true;
+			};
+			link.revoke(grant);
+			false
+		});
+		if revokes.len() != pending {
+			self.save()?;
+		}
 		let Ok(origin) = &want.gateway else {
+			if self.state().harmonyos() {
+				return self.end_unwanted(want);
+			}
 			return Ok(());
 		};
 		self.retire_replaced(want, origin)?;
 		self.end_unwanted(want)?;
-		self.delete_retired(net)?;
+		self.delete_retired(origin, net)?;
 		self.delete_ended(net)?;
 		if !want.enabled() {
 			// No grant is left to post an activity with: the token that
@@ -674,7 +713,6 @@ impl<S: Store> Machine<S> {
 		self.revoke_all(want);
 		let state = self.state();
 		state.retired.extend(state.device.take());
-		state.grants.clear();
 		state.ended.clear();
 		self.save()
 	}
@@ -683,7 +721,7 @@ impl<S: Store> Machine<S> {
 	/// settings off, else those of forgotten hosts. Each is revoked at its
 	/// host when attached and queued for deletion at the gateway.
 	fn end_unwanted<L: Link>(&mut self, want: &Want<L>) -> Result<(), String> {
-		let enabled = want.enabled();
+		let enabled = want.enabled() && want.gateway.is_ok();
 		let Some(state) = &mut self.state else {
 			return Ok(());
 		};
@@ -693,9 +731,7 @@ impl<S: Store> Machine<S> {
 		state.grants = kept;
 		let mut changed = !ended.is_empty();
 		for grant in ended {
-			if let Some(link) = want.link(&grant.host) {
-				link.revoke(&grant.grant);
-			}
+			state.revoke_host(want, &grant);
 			state.ended.push(grant.grant);
 		}
 		// A renamed host's notifications say its new name.
@@ -715,13 +751,19 @@ impl<S: Store> Machine<S> {
 	}
 
 	/// Deletes the registrations set aside, each at its own gateway.
-	fn delete_retired(&mut self, net: &mut impl Transport) -> Result<(), String> {
-		while let Some(device) = self.state().retired.first().cloned() {
+	fn delete_retired(&mut self, origin: &str, net: &mut impl Transport) -> Result<(), String> {
+		while let Some(index) = self
+			.state()
+			.retired
+			.iter()
+			.position(|d| d.platform != "harmonyos" || d.gateway == origin)
+		{
+			let device = &self.state().retired[index];
 			match gateway::unregister(net, &device.gateway, &device.id, &device.secret) {
 				Ok(()) | Err(GatewayError::Gone) => {},
 				Err(GatewayError::Unavailable(why)) => return Err(why),
 			}
-			self.state().retired.remove(0);
+			self.state().retired.remove(index);
 			self.save()?;
 		}
 		Ok(())
@@ -889,17 +931,15 @@ impl<S: Store> Machine<S> {
 		self.revoke_all(want);
 		let state = self.state();
 		state.device = None;
-		state.grants.clear();
 		state.ended.clear();
 		self.save()
 	}
 
-	/// Tells every attached host to stop pushing with its grant.
+	/// Ends every grant at its host.
 	fn revoke_all<L: Link>(&mut self, want: &Want<L>) {
-		for grant in &self.state().grants {
-			if let Some(link) = want.link(&grant.host) {
-				link.revoke(&grant.grant);
-			}
+		let state = self.state();
+		for grant in std::mem::take(&mut state.grants) {
+			state.revoke_host(want, &grant);
 		}
 		self.handed.clear();
 	}
@@ -975,6 +1015,7 @@ const fn service(service: PushService) -> (&'static str, &'static str) {
 		PushService::Apns { sandbox: true } => ("ios", "sandbox"),
 		PushService::Apns { sandbox: false } => ("ios", "production"),
 		PushService::Fcm => ("android", "production"),
+		PushService::Huawei => ("harmonyos", "production"),
 	}
 }
 

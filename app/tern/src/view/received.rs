@@ -1,6 +1,6 @@
 //! Pictures another app shared with Tern: Tern in the share sheet of
 //! Photos, a screenshot or Files (iOS's share extension, Android's
-//! `ACTION_SEND`).
+//! `ACTION_SEND`, HarmonyOS Share Kit).
 //!
 //! The system hands over copies
 //! ([`SystemEvent::Received`](stencil_window::system::SystemEvent::Received)) and
@@ -15,7 +15,8 @@
 //! list fills in as their sessions arrive, saying meanwhile
 //! which host it waits for. Cancel drops the pictures; their copies stay
 //! where the system put them, which a share a day later clears. Another
-//! share while the chooser shows joins the pictures waiting.
+//! share while the chooser shows joins the pictures waiting. HarmonyOS
+//! accepts one at a time and removes it on dismissal or expiry.
 //!
 //! On iOS the share extension brings Tern forward by opening
 //! [`SHARE_URL`], which asks for nothing more ([`open_url`]): its pictures
@@ -53,6 +54,13 @@ impl Reaction for Received {
 		let Some(chooser) = &app.received.chooser else {
 			return;
 		};
+		#[cfg(target_env = "ohos")]
+		if stencil_platform::ohos::share::remaining(&app.received.files).is_none() {
+			let opened = app.received.opened;
+			dismiss(app);
+			dropped(app, opened);
+			return;
+		}
 		let chats = chats(&app.session);
 		let waiting = chats.is_empty().then(|| match app.session.arriving() {
 			Some(host) => tr!("stage.received.connecting_to", host = &host.name),
@@ -98,7 +106,7 @@ struct Chat {
 	/// The session's stable identity, independent of its heading.
 	space:   u64,
 	/// Its pane.
-	pane:    u64,
+	target:  Destination,
 	/// Its program's icon.
 	card:    Card,
 	/// What it is called.
@@ -116,7 +124,14 @@ pub fn received(app: &mut Tern, paths: &[PathBuf]) {
 	if paths.is_empty() {
 		return;
 	}
+	#[cfg(target_env = "ohos")]
+	let Some(remaining) = stencil_platform::ohos::share::remaining(paths) else {
+		stencil_platform::ohos::share::discard(paths);
+		return;
+	};
 	tracing::info!(files = paths.len(), "pictures shared with Tern");
+	#[cfg(target_env = "ohos")]
+	app.received.files.clear();
 	app.received.files.extend_from_slice(paths);
 	// A phone client takes the shell its width calls for first, which no
 	// render may have applied yet (Tern launched for the share).
@@ -135,11 +150,11 @@ pub fn received(app: &mut Tern, paths: &[PathBuf]) {
 			.class("rc-sheet")
 			.on_close(move |app| dropped(app, opened));
 		phone_sheet::open(app, spec, |app, parts| {
-			app.ui
-				.on_action(parts.page, move |doc, &Choose(pane): &Choose| {
-					super::defer(doc, move |app| choose(app, opened, pane));
-					true
-				});
+			app.ui.on_action(parts.page, move |doc, choice: &Choose| {
+				let target = choice.0.clone();
+				super::defer(doc, move |app| choose(app, opened, target));
+				true
+			});
 			app.received.chooser = Some(Chooser::Sheet(parts.page));
 		});
 	} else {
@@ -170,15 +185,32 @@ pub fn received(app: &mut Tern, paths: &[PathBuf]) {
 		app.ui
 			.on_action(list.root, move |doc, action: &ListboxAction| {
 				if let ListboxAction::Activate(i, _) = *action
-					&& let Some(&pane) = doc
+					&& let Some(target) = doc
 						.state::<Destinations>(list.root)
 						.and_then(|d| d.0.get(i))
+						.cloned()
 				{
-					super::defer(doc, move |app| choose(app, opened, pane));
+					super::defer(doc, move |app| choose(app, opened, target));
 				}
 				true
 			});
 		app.received.chooser = Some(Chooser::Dialog(dialog, list));
+	}
+	#[cfg(target_env = "ohos")]
+	if let Some(chooser) = &app.received.chooser {
+		let owner = match chooser {
+			Chooser::Sheet(page) => *page,
+			Chooser::Dialog(dialog, _) => dialog.body,
+		};
+		app.ui
+			.after_for(owner, remaining.as_secs_f64() * 1000.0, move |doc| {
+				super::defer(doc, move |app| {
+					if app.received.opened == opened && app.received.chooser.is_some() {
+						dismiss(app);
+						dropped(app, opened);
+					}
+				});
+			});
 	}
 	app.render();
 }
@@ -193,11 +225,20 @@ pub fn open_url(url: &str) -> bool {
 /// many.
 fn heading(files: &[PathBuf]) -> (String, String) {
 	let sub = if let [one] = files {
-		super::upload::name_of(one)
+		#[cfg(target_env = "ohos")]
+		let name = image_name(one);
+		#[cfg(not(target_env = "ohos"))]
+		let name = super::upload::name_of(one);
+		name
 	} else {
 		tr!("stage.received.pictures", count = files.len())
 	};
 	(tr!("stage.received.attach_to_a_chat").into_owned(), sub)
+}
+
+#[cfg(target_env = "ohos")]
+pub(super) fn image_name(path: &std::path::Path) -> String {
+	format!("Image.{}", path.extension().unwrap_or_default().to_string_lossy())
 }
 
 /// Every chat that takes attachments, by session (the one on screen first,
@@ -221,17 +262,17 @@ fn chats(s: &Session) -> Vec<Chat> {
 		};
 		for tab in s.tabs.iter().filter(|t| t.space == space.id) {
 			for id in tab.root.leaves() {
-				let Some(p) = s.pane(id).filter(|p| super::surface::attaches(p)) else {
+				let Some((p, target)) = destination(s, id) else {
 					continue;
 				};
 				chats.push(Chat {
-					space:   space.id,
-					pane:    id,
-					card:    Card { mark: None, ..Card::of(s, p) },
-					title:   p.label(),
-					place:   s.place(p).label,
+					space: space.id,
+					target,
+					card: Card { mark: None, ..Card::of(s, p) },
+					title: p.label(),
+					place: s.place(p).label,
 					session: session.clone(),
-					on:      focus == Some(id),
+					on: focus == Some(id),
 				});
 			}
 		}
@@ -244,7 +285,87 @@ fn chats(s: &Session) -> Vec<Chat> {
 	chats
 }
 
-struct Choose(u64);
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct Destination {
+	pub(super) pane: u64,
+	#[cfg(target_env = "ohos")]
+	chat:            ChatIdentity,
+}
+
+#[cfg(any(test, target_env = "ohos"))]
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ChatIdentity {
+	space:       u64,
+	incarnation: u64,
+	connection:  u64,
+	surface:     Option<stencil_term::surface::InstanceUid>,
+	session:     Option<String>,
+}
+
+#[cfg(any(test, target_env = "ohos"))]
+impl ChatIdentity {
+	fn capture(
+		pane: &crate::session::Pane,
+		space: u64,
+		incarnation: u64,
+		client: &crate::daemon::client::Client,
+	) -> Option<Self> {
+		let id = crate::session::hosts::native(pane.id);
+		let connection = client.conn_id();
+		if !pane.alive()
+			|| pane.hibernated
+			|| pane.waking
+			|| pane.restart_id.is_some()
+			|| !super::surface::attaches(pane)
+			|| client.holds_input()
+			|| !client.in_sync(id)
+			|| client.screen_waits(id)
+			|| client.conn_id() != connection
+		{
+			return None;
+		}
+		let surface = pane.term.as_ref()?.screen().surfaces().live();
+		Some(Self {
+			space,
+			incarnation,
+			connection,
+			surface: surface.map(|s| s.doc().epoch().instance()),
+			session: pane.omp_session().map(str::to_owned),
+		})
+	}
+}
+
+fn destination(s: &Session, id: u64) -> Option<(&crate::session::Pane, Destination)> {
+	let pane = s.pane(id)?;
+	#[cfg(not(target_env = "ohos"))]
+	if !super::surface::attaches(pane) {
+		return None;
+	}
+	#[cfg(target_env = "ohos")]
+	let chat = {
+		let host = s.remote_host_of(id)?;
+		let tab = s.pane_tab(id)?;
+		if host.link.state != crate::session::hosts::HostState::Connected
+			|| host_of(tab.space) != host.id
+		{
+			return None;
+		}
+		ChatIdentity::capture(pane, tab.space, host.link.incarnation, host.link.client()?)?
+	};
+	Some((pane, Destination {
+		pane: id,
+		#[cfg(target_env = "ohos")]
+		chat,
+	}))
+}
+
+impl Destination {
+	pub(super) fn current(&self, s: &Session) -> bool {
+		destination(s, self.pane).is_some_and(|(_, now)| now == *self)
+	}
+}
+
+struct Choose(Destination);
 
 fn sheet(ui: &mut Document, page: NodeId, chats: &[Chat], headed: bool, waiting: Option<&str>) {
 	let groups = chats.chunk_by(|a, b| a.space == b.space);
@@ -267,12 +388,13 @@ fn chat_group(ui: &mut Document, parent: NodeId, chats: &[Chat]) -> NodeId {
 	);
 	ui.reconcile_children(
 		group,
-		chats.iter().map(|c| (group, c.pane, c)),
-		|doc, parent, &pane, chat| {
+		chats.iter().map(|c| (group, c.target.clone(), c)),
+		|doc, parent, target, chat| {
+			let target = (*target).clone();
 			let deck = Deck { cards: vec![chat.card], ..Deck::default() };
 			let row = phone_switch::item(doc, parent, &deck, &chat.title, &chat.place, chat.on, false);
 			doc.on(row, EventKind::Click, move |doc, ev| {
-				doc.emit(ev.current, Choose(pane));
+				doc.emit(ev.current, Choose(target.clone()));
 			});
 			row
 		},
@@ -285,7 +407,7 @@ fn chat_group(ui: &mut Document, parent: NodeId, chats: &[Chat]) -> NodeId {
 }
 
 /// The listbox activates a source index, not a row's position on screen.
-struct Destinations(Vec<u64>);
+struct Destinations(Vec<Destination>);
 
 fn dialog_rows(
 	ui: &mut Document,
@@ -306,7 +428,7 @@ fn dialog_rows(
 	let rows = chats
 		.iter_mut()
 		.map(|c| {
-			destinations.push(c.pane);
+			destinations.push(c.target.clone());
 			ListboxRow {
 				group: if headed {
 					std::mem::take(&mut c.session)
@@ -316,7 +438,10 @@ fn dialog_rows(
 				label: std::mem::take(&mut c.title),
 				detail: std::mem::take(&mut c.place),
 				selected: c.on,
-				key: Some(c.pane),
+				#[cfg(target_env = "ohos")]
+				key: Some(stencil_hash::hash(&c.target)),
+				#[cfg(not(target_env = "ohos"))]
+				key: Some(c.target.pane),
 				..ListboxRow::default()
 			}
 		})
@@ -332,12 +457,21 @@ fn dialog_rows(
 	ui.set_state(list.root, Destinations(destinations));
 }
 
-/// Shows the chat in pane `pane` and attaches the pictures to its prompt.
-fn choose(app: &mut Tern, opened: u64, pane: u64) {
+/// Shows the chosen chat and attaches the pictures to its prompt.
+fn choose(app: &mut Tern, opened: u64, target: Destination) {
+	#[cfg(target_env = "ohos")]
+	app.stage.reclaim_terms(&mut app.session);
+	let pane = target.pane;
 	if opened != app.received.opened
 		|| app.received.chooser.is_none()
-		|| !app.session.pane(pane).is_some_and(super::surface::attaches)
+		|| !target.current(&app.session)
 	{
+		return;
+	}
+	#[cfg(target_env = "ohos")]
+	if stencil_platform::ohos::share::remaining(&app.received.files).is_none() {
+		dismiss(app);
+		dropped(app, opened);
 		return;
 	}
 	let files = std::mem::take(&mut app.received.files);
@@ -345,7 +479,9 @@ fn choose(app: &mut Tern, opened: u64, pane: u64) {
 	tracing::debug!(pane, files = files.len(), "shared pictures go to a chat");
 	app.session.focus(pane);
 	app.render();
-	super::attach::shared(app, pane, &files);
+	super::attach::shared(app, &target, &files);
+	#[cfg(target_env = "ohos")]
+	stencil_platform::ohos::share::discard(&files);
 }
 
 /// Closes the chooser on screen, if any.
@@ -361,7 +497,65 @@ fn dismiss(app: &mut Tern) {
 /// with it, unless a later share reopened it.
 fn dropped(app: &mut Tern, opened: u64) {
 	if app.received.opened == opened {
+		#[cfg(target_env = "ohos")]
+		stencil_platform::ohos::share::discard(&app.received.files);
 		app.received.files.clear();
 		app.received.chooser = None;
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::{
+		daemon::{
+			client::Client,
+			wire::{PULL_LEVEL, Reply},
+		},
+		session::{hosts::tagged, tests::Played},
+		settings::Settings,
+	};
+
+	#[test]
+	fn a_shared_picture_requires_the_same_synced_chat_until_paste() {
+		let mut session = Session::new(Settings::default(), PathBuf::from("/tmp"), true);
+		let id = session.focus_id().unwrap();
+		let pane = session.pane_mut(id).unwrap();
+		pane.id = tagged(1, 7);
+		let mut screen = stencil_term::Screen::new(80, 24);
+		screen.feed(b"\x1b[?5522h");
+		let inbox = stencil_term::Inbox::new();
+		pane.term = Some(stencil_term::Terminal::remote(screen, Played, &inbox));
+
+		let client = Client::replaying(PULL_LEVEL);
+		client.replay(Reply::Panes { epoch: 1, panes: vec![7] });
+		client.prioritize(&[7], 1);
+		let capture = |pane: &crate::session::Pane, space, link| {
+			ChatIdentity::capture(pane, space, link, &client)
+		};
+		assert!(capture(pane, 1, 1).is_none());
+		client.replay(Reply::Synced {
+			pane:       7,
+			seq:        0,
+			lines:      0,
+			replayed:   false,
+			gone:       false,
+			generation: 0,
+			child_pid:  None,
+		});
+		let chosen = capture(pane, 1, 1).unwrap();
+		assert!(capture(pane, 1, 1).as_ref() == Some(&chosen));
+		assert!(capture(pane, 1, 2).as_ref() != Some(&chosen));
+		assert!(capture(pane, 2, 1).as_ref() != Some(&chosen));
+		client.hold_input(true);
+		assert!(capture(pane, 1, 1).is_none());
+		client.hold_input(false);
+		pane
+			.term
+			.as_mut()
+			.unwrap()
+			.screen_mut()
+			.feed(b"\x1b[?5522l");
+		assert!(capture(pane, 1, 1).is_none());
 	}
 }

@@ -310,6 +310,99 @@ fn since(gateway: &Gateway, from: usize) -> Vec<(Method, &str)> {
 }
 
 #[test]
+fn harmony_registers_and_rotates_only_at_the_authorized_gateway() {
+	let mut gateway = Gateway::default();
+	let mut machine = Machine::new(Memory::default());
+	let devbox = Host::default();
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	wanted.bundle = "org.example.phone".into();
+	wanted.gateway = Err("not configured".into());
+	machine.run(&wanted, &mut gateway);
+	assert!(gateway.heard.is_empty());
+	assert!(devbox.grants().is_empty());
+	wanted.gateway = Ok(ORIGIN.into());
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(gateway.registered, [
+		json!({"platform":"harmonyos","env":"production","bundle":"org.example.phone","alert_token":"one"})
+	]);
+	assert!(!step.pushing.unwrap()[0].activity);
+	wanted.token.as_mut().unwrap().token = "two".into();
+	machine.run(&wanted, &mut gateway);
+	assert_eq!(gateway.devices["d1"].token, "two");
+	assert_eq!(gateway.grants.len(), 1);
+	let sent = gateway.heard.len();
+	wanted.gateway = Err("withdrawn".into());
+	let step = machine.run(&wanted, &mut gateway);
+	assert_eq!(gateway.heard.len(), sent);
+	assert_eq!(devbox.revoked(), ["g2"]);
+	assert_eq!(step.pushing, Some(Vec::new()));
+	assert_eq!(step.keys, Some(Vec::new()));
+	wanted.gateway = Ok(ORIGIN.into());
+	wanted.needs = false;
+	machine.run(&wanted, &mut gateway);
+	assert!(gateway.grants.is_empty());
+}
+
+#[test]
+fn harmony_withdrawal_revokes_each_offline_host_on_reconnect_without_a_gateway() {
+	let (mut gateway, store, devbox) = (Gateway::default(), Memory::default(), Host::default());
+	let mini = Host::default();
+	let mut machine = Machine::new(store.clone());
+	let mut wanted =
+		want(None, vec![at("me@devbox", Some((1, &devbox))), at("me@mini", Some((1, &mini)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	machine.run(&wanted, &mut gateway);
+	let sent = gateway.heard.len();
+
+	wanted.gateway = Err("withdrawn".into());
+	wanted.token = None;
+	wanted.hosts = vec![at("me@devbox", None), at("me@mini", None)];
+	assert_eq!(machine.run(&wanted, &mut gateway), Step {
+		keys:    Some(Vec::new()),
+		pushing: Some(Vec::new()),
+		retry:   None,
+	});
+	assert!(devbox.revoked().is_empty());
+	assert!(mini.revoked().is_empty());
+
+	wanted.hosts = vec![at("me@mini", Some((2, &mini))), at("me@devbox", None)];
+	Machine::new(store.clone()).run(&wanted, &mut gateway);
+	assert_eq!(mini.revoked(), ["g3"]);
+	assert!(devbox.revoked().is_empty());
+
+	wanted.hosts[1] = at("me@devbox", Some((3, &devbox)));
+	Machine::new(store.clone()).run(&wanted, &mut gateway);
+	Machine::new(store).run(&wanted, &mut gateway);
+	assert_eq!(devbox.revoked(), ["g2"]);
+	assert_eq!(mini.revoked(), ["g3"]);
+	assert_eq!(gateway.heard.len(), sent);
+}
+
+#[test]
+fn harmony_reauthorization_keeps_the_host_revoke_when_the_gateway_changes() {
+	let (mut gateway, store, devbox) = (Gateway::default(), Memory::default(), Host::default());
+	let mut machine = Machine::new(store.clone());
+	let mut wanted = want(None, vec![at("me@devbox", Some((1, &devbox)))]);
+	wanted.token = Some(PushToken { service: PushService::Huawei, token: "one".into() });
+	machine.run(&wanted, &mut gateway);
+	wanted.hosts[0].link = None;
+	wanted.gateway = Err("withdrawn".into());
+	machine.run(&wanted, &mut gateway);
+	wanted.gateway = Ok("https://other.test".into());
+	machine.run(&wanted, &mut gateway);
+	assert_eq!(since(&gateway, 2), [(Method::Post, "/v1/devices")]);
+	assert_eq!(gateway.devices["d3"].origin, "https://other.test");
+
+	wanted.hosts[0] = at("me@devbox", Some((2, &devbox)));
+	let step = Machine::new(store).run(&wanted, &mut gateway);
+	assert_eq!(since(&gateway, 3), [(Method::Post, "/v1/devices/d3/grants")]);
+	assert_eq!(devbox.revoked(), ["g2"]);
+	assert_eq!(devbox.grants().last().unwrap().grant, "g4");
+	assert_eq!(step.keys.unwrap()[0].key.grant, "g4");
+}
+
+#[test]
 fn a_token_registers_the_device_and_every_connection_is_handed_its_hosts_grant() {
 	let (mut gateway, store, devbox) = (Gateway::default(), Memory::default(), Host::default());
 	let mut machine = Machine::new(store.clone());

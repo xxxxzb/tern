@@ -130,6 +130,8 @@ pub mod navworld;
 pub mod needs;
 pub mod notebook;
 pub mod notices;
+#[cfg(any(target_env = "ohos", all(test, native)))]
+mod ohos_surfaces;
 #[cfg(native)]
 pub mod open;
 #[cfg(desktop)]
@@ -189,6 +191,8 @@ pub(crate) mod replica;
 #[cfg(desktop)]
 pub mod report;
 pub mod retro;
+#[cfg(any(target_env = "ohos", all(test, native)))]
+mod routes;
 pub mod runs;
 #[cfg(native)]
 pub mod scan;
@@ -496,6 +500,8 @@ pub struct Tern {
 	pub received:             received::Received,
 	/// Pane recordings: the clips this window uploads ([`record`]).
 	pub recorder:             record::Recorder,
+	#[cfg(target_env = "ohos")]
+	ohos_summary:             ohos_surfaces::Summary,
 	/// The phone shell's views ([`PhoneUi`]).
 	pub phone_ui:             PhoneUi,
 	/// Tab peek and Mission Control.
@@ -897,6 +903,8 @@ impl Tern {
 			#[cfg(native)]
 			received: received::Received::default(),
 			recorder: record::Recorder::default(),
+			#[cfg(target_env = "ohos")]
+			ohos_summary: ohos_surfaces::Summary::default(),
 			phone_ui: PhoneUi::default(),
 			peek: peek::Peek::default(),
 			park: park::View::default(),
@@ -1141,6 +1149,8 @@ impl Tern {
 			let _span = tracing::trace_span!("present_head").entered();
 			if full {
 				self.stage.reclaim_terms(&mut self.session);
+				#[cfg(target_env = "ohos")]
+				ohos_surfaces::sync(self);
 			}
 			#[cfg(desktop)]
 			clawdi::changed(self);

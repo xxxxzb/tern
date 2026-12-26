@@ -1,5 +1,9 @@
 {
   "color": [
-    { "name": "launch_background", "value": "#09090B" }
+    { "name": "launch_background", "value": "#09090B" },
+    { "name": "task_surface", "value": "#18181A" },
+    { "name": "task_ink", "value": "#F6F6F6" },
+    { "name": "task_subtle", "value": "#B8B8BA" },
+    { "name": "task_rule", "value": "#363638" }
   ]
 }

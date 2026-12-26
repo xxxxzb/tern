@@ -15,7 +15,16 @@ versions (`src/changelog.rs`).
 
 ### Added
 
-- **HarmonyOS preview** — Use remote terminals and agent chats on ARM64 phones and tablets, with touch feedback and adaptive scrolling.
+#### HarmonyOS preview
+
+- Use remote terminals and agent chats on ARM64 phones and tablets, with touch feedback and adaptive scrolling.
+- Reopen your last session or tap a notification to go to its pane. Long-press Tern for approvals, recent terminals and agents, or QR pairing.
+- Keep the input line in view as the keyboard opens and use shortcuts on a hardware keyboard.
+- Navigate controls and edit text with the system screen reader.
+- Share an image to Tern and choose a chat to attach it to before sending.
+- Paste into terminals and chats with the system Paste button without granting ongoing clipboard access.
+- Notifications group by session, stay quiet for finished turns and clear requests handled on your computer.
+- See task counts without session names on the home screen and follow the current pane in Float View on supported, authorized devices.
 
 ### Fixed
 

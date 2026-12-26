@@ -9315,6 +9315,11 @@ vi = "Khung này"
 zh-Hans = "当前窗格"
 zh-Hant = "目前窗格"
 
+[phone.actions.float_view]
+en = "Toggle Float View"
+zh-Hans = "开启或关闭闪控窗"
+zh-Hant = "開啟或關閉閃控窗"
+
 [phone.actions.watch_in_corner]
 en = "Watch in corner"
 ar = "متابعة في الزاوية"

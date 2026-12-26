@@ -74,6 +74,10 @@ impl Editor {
 		self.text = text;
 	}
 
+	pub(super) const fn composing(&self) -> bool {
+		self.preview.is_some()
+	}
+
 	pub(super) const fn caret(&self) -> usize {
 		if self.reversed {
 			self.selection.start

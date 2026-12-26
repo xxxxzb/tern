@@ -2545,6 +2545,10 @@ impl Session {
 		if self.ephemeral {
 			return;
 		}
+		#[cfg(target_env = "ohos")]
+		if let Some(dir) = crate::settings::config_dir() {
+			self.restore_routes(&dir);
+		}
 		let saved = remote::hosts();
 		// iOS keeps no local structure naming the session shown: the host
 		// shown last shows its own saved one (else the first, when that host
@@ -2648,6 +2652,13 @@ impl Session {
 				Ok((client, welcome)) => {
 					if let Some(moved) = client.moved_to() {
 						self.host_moved(host, moved);
+					}
+					#[cfg(target_env = "ohos")]
+					if matches!(reason, ConnectReason::Restore)
+						&& !self.default_route()
+						&& let Some(h) = self.host_mut(host)
+					{
+						h.show = None;
 					}
 					let first = self.host(host).is_some_and(|h| h.show == Some(Show::Saved));
 					// A name it came with (a shared host's) is saved with it.

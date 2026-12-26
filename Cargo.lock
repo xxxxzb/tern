@@ -8802,6 +8802,7 @@ name = "stencil-platform"
 version = "0.1.0"
 dependencies = [
  "accesskit",
+ "accesskit_consumer",
  "accesskit_windows",
  "aes-gcm 0.11.1",
  "android-activity",

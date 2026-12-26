@@ -95,11 +95,13 @@ impl Host {
 	}
 
 	/// Always `false`: the host has no accessibility adapter on this host.
+	#[cfg(target_os = "android")]
 	pub const fn accessibility_active(&self) -> bool {
 		false
 	}
 
 	/// Ignored: see [`accessibility_active`](Self::accessibility_active).
+	#[cfg(target_os = "android")]
 	pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) {
 		drop(update);
 	}

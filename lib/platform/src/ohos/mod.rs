@@ -1,12 +1,15 @@
 //! One Stencil event loop per process. The ability can replace its surface
 //! without replacing the document, worker threads or network connections.
+mod a11y;
 mod clipboard;
 mod geometry;
+mod geometry_keyboard;
 #[path = "../ios/gesture.rs"]
 mod gesture;
 mod host;
 mod ime;
 mod keys;
+mod keys_layout;
 #[cfg(feature = "notifications")]
 mod notifications;
 mod picker;
@@ -14,6 +17,7 @@ mod refresh;
 #[cfg(feature = "secrets")]
 pub mod secrets;
 mod services;
+pub mod share;
 mod vsync;
 
 use std::{
@@ -27,6 +31,7 @@ use std::{
 };
 
 use flume::{Receiver, Sender};
+use geometry_keyboard::{Curve, Keyboard};
 pub use host::Host;
 use stencil_thread::{Builder, Qos};
 use vsync::VSync;
@@ -47,14 +52,19 @@ enum Message {
 	Destroy(usize, Sender<()>),
 	Configuration(f64, bool),
 	Insets([u32; 5]),
+	Keyboard(u32, u32, u32, Curve),
+	KeyboardEnd(bool, u32),
+	Focus(bool),
 	Active(bool),
+	Accessibility(u64),
+	Assist(u64, i32, accesskit::ActionRequest),
 	Frame(usize, f64),
 	Wake,
 	Event(Event),
 	Edit(crate::DialogId, i32),
 	Touch(usize, i32, Vec<TouchPoint>, f64),
 	Ime(u64, Event),
-	Key(crate::Key, bool, stencil_input::Held, bool),
+	Key(keys_layout::Stroke),
 	Back(Sender<bool>),
 }
 
@@ -108,9 +118,38 @@ pub fn scan_qr() -> Result<(), crate::HostError> {
 	services::request("scan", &[])
 }
 
+/// Publishes anonymous task counts and the current state to the ability.
+///
+/// # Errors
+/// Returns an error if the ability cannot accept requests.
+pub fn update_task_status(
+	connection: &str,
+	attention: usize,
+	running: usize,
+	finished: usize,
+	current: &str,
+) -> Result<(), crate::HostError> {
+	services::request("taskStatus", &[
+		connection,
+		&attention.to_string(),
+		&running.to_string(),
+		&finished.to_string(),
+		current,
+	])
+}
+
+/// Requests a system float view after an explicit user action.
+///
+/// # Errors
+/// Returns an error if the ability cannot accept requests.
+pub fn show_float_view() -> Result<(), crate::HostError> {
+	services::request("ternRoute", &["float"])
+}
+
 /// Starts the application once, independently of the ability lifetime.
 pub fn start(main: fn()) {
 	START.call_once(|| {
+		share::reset(&stencil_os::user::temp_dir());
 		if let Err(error) = Builder::new("stencil-ui", Qos::Interactive)
 			.stack_size(8 * 1024 * 1024)
 			.spawn(move || {
@@ -147,6 +186,30 @@ extern "C" fn stencil_ohos_config(density: f32, font_scale: f32, dark: bool) {
 #[unsafe(no_mangle)]
 extern "C" fn stencil_ohos_foreground(active: bool) {
 	post(Message::Active(active));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn stencil_ohos_keyboard(
+	start: u32,
+	end: u32,
+	ms: u32,
+	kind: i32,
+	a: f64,
+	b: f64,
+	c: f64,
+	d: f64,
+) {
+	post(Message::Keyboard(start, end, ms, Curve::new(kind, [a, b, c, d])));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn stencil_ohos_keyboard_end(showing: bool, height: u32) {
+	post(Message::KeyboardEnd(showing, height));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn stencil_ohos_window_focus(focused: bool) {
+	post(Message::Focus(focused));
 }
 
 #[unsafe(no_mangle)]
@@ -222,6 +285,20 @@ extern "C" fn stencil_ohos_back() -> bool {
 		.unwrap_or(false)
 }
 
+fn detach_surface(
+	app: &mut impl App,
+	host: &mut Host,
+	pressed: &mut keys_layout::Pressed,
+	last_press: &mut Option<Press>,
+) {
+	*last_press = None;
+	host.detach(app);
+	if let Some(event) = pressed.focus(false) {
+		app.event(host, event);
+	}
+	app.surface_destroyed(host);
+}
+
 /// Drives a single app on the native UI thread across surface replacements.
 pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 	let mut host = Host::default();
@@ -232,11 +309,16 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 	let mut fallback = None;
 	let mut deferred = false;
 	let mut early_events = Vec::new();
+	let mut pending_share = None;
 	let mut last_press = None;
 	let vsync = VSync::new();
 	let mut refresh = refresh::Refresh::default();
 	let mut requested = 0;
 	let mut reported = None;
+	let mut keyboard = Keyboard::default();
+	let mut moving = false;
+	let mut window_focus = true;
+	let mut pressed = keys_layout::Pressed::default();
 	loop {
 		let mut timeout = None;
 		if host.can_present() {
@@ -285,14 +367,14 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 		} else {
 			MAILBOX.1.recv().expect("process mailbox")
 		};
+		let mut frame = None;
 		match message {
 			Message::Create(window, pixels) => {
 				if host.window.is_some() && attached {
-					host.detach(&mut app);
-					app.surface_destroyed(&mut host);
+					detach_surface(&mut app, &mut host, &mut pressed, &mut last_press);
 				}
 				host.window = Some(window);
-				host.ime.set_focused(host.active);
+				keyboard.interrupt();
 				host.geometry.pixels = pixels;
 				reported = None;
 				generation = generation.wrapping_add(1);
@@ -314,7 +396,12 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 					app.wake(&mut host);
 				}
 			},
-			Message::Resize(id, pixels) if host.owns(id) => host.geometry.pixels = pixels,
+			Message::Resize(id, pixels) if host.owns(id) => {
+				if host.geometry.pixels != pixels {
+					keyboard.interrupt();
+					host.geometry.pixels = pixels;
+				}
+			},
 			Message::Origin(origin) => host.geometry.origin = origin,
 			Message::Destroy(id, done) => {
 				if !host.owns(id) {
@@ -322,10 +409,10 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 					continue;
 				}
 				if host.window.is_some() && attached {
-					host.detach(&mut app);
-					app.surface_destroyed(&mut host);
+					detach_surface(&mut app, &mut host, &mut pressed, &mut last_press);
 				}
 				host.window = None;
+				keyboard.interrupt();
 				pending = false;
 				fallback = None;
 				generation = generation.wrapping_add(1);
@@ -337,28 +424,52 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 					app.event(&mut host, Event::Appearance { dark });
 				}
 			},
-			Message::Insets(insets) => host.geometry.insets = insets,
+			Message::Insets(insets) => {
+				keyboard.observe(insets[4]);
+				host.geometry.insets = insets;
+			},
+			Message::Keyboard(begin, end, ms, curve) if host.can_present() => {
+				keyboard.begin(host.now(), begin, end, ms, curve);
+			},
+			Message::KeyboardEnd(showing, height) => keyboard.settle(showing, height),
+			Message::Focus(on) => window_focus = on,
 			Message::Active(active) => {
 				if std::mem::replace(&mut host.active, active) == active {
 					continue;
 				}
-				host.ime.set_focused(active && host.window.is_some());
 				if !active {
 					host.selection = None;
+					keyboard.interrupt();
 				}
 				generation = generation.wrapping_add(1);
 				pending = false;
 				fallback = None;
 				if attached {
 					if !active {
-						host.cancel_touches(&mut app);
 						app.event(&mut host, Event::AppPhase(AppPhase::Inactive));
 					}
-					app.event(&mut host, Event::WindowFocus(active));
 					let phase = host.phase();
 					app.event(&mut host, Event::AppPhase(phase));
 				}
 				host.request_frame();
+			},
+			Message::Accessibility(instance) => {
+				host.a11y = instance;
+				if attached {
+					app.event(&mut host, Event::AccessibilityActive(instance != 0));
+				}
+			},
+			Message::Assist(instance, id, request) if host.can_present() && host.a11y == instance => {
+				app.event(&mut host, Event::AccessibilityRead {
+					full:         false,
+					focused_only: false,
+				});
+				let action = request.action;
+				if a11y::accepts(instance, id, &request)
+					&& app.event(&mut host, Event::AccessibilityAction(request))
+				{
+					a11y::performed(instance, id, action);
+				}
 			},
 			Message::Wake => {
 				WAKING.store(false, Ordering::Release);
@@ -376,8 +487,12 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 				}
 				let target = timestamp + host.period;
 				if host.can_present() && host.frame && host.gate.allows(target, host.refresh_hz()) {
-					host.draw(&mut app, target);
+					keyboard.advance(target);
+					frame = Some(target);
 				}
+			},
+			Message::Event(event @ Event::Received(_)) => {
+				pending_share = Some(event);
 			},
 			Message::Event(event) if attached => {
 				app.event(&mut host, event);
@@ -393,15 +508,19 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 					&& let Some(command) = commands.get(index as usize)
 					&& host.can_present()
 				{
-					app.event(&mut host, Event::Command(command.clone()));
+					if *command == crate::EditCommand::Paste {
+						host.paste = Some(clipboard::read());
+					}
+					app.event(&mut host, Event::Command(*command));
+					host.paste = None;
 				}
 			},
 			Message::Back(reply) => {
 				let taken = attached && !reply.is_disconnected() && app.event(&mut host, Event::Back);
 				let _ = reply.send(taken);
 			},
-			Message::Key(key, down, held, caps) if host.can_present() => {
-				keys::dispatch(&mut app, &mut host, key, down, held, caps)
+			Message::Key(stroke) if pressed.focused() && host.can_present() => {
+				pressed.dispatch(&mut app, &mut host, stroke);
 			},
 			Message::Touch(window, action, points, time)
 				if host.owns(window) && host.can_present() =>
@@ -440,12 +559,54 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 			},
 			_ => {},
 		}
-		if host.can_present() && reported != Some(host.geometry) {
+		host.geometry.insets[4] = keyboard.height;
+		if keyboard.moving() && !host.can_present() {
+			keyboard.interrupt();
+			host.geometry.insets[4] = keyboard.height;
+		}
+		if attached && host.window.is_some() {
+			let on = host.active && window_focus;
+			if let Some(event) = pressed.focus(on) {
+				if on {
+					host.ime.set_focused(true);
+				} else {
+					last_press = None;
+					host.blur(&mut app);
+				}
+				app.event(&mut host, event);
+				host.request_frame();
+			}
+			if moving != keyboard.moving() {
+				moving = keyboard.moving();
+				app.event(&mut host, Event::KeyboardAnimation(moving));
+				host.request_frame();
+				if !moving {
+					reported = None;
+				}
+			}
+		}
+		if !host.can_present() {
+			continue;
+		}
+		if reported != Some(host.geometry) {
 			reported = Some(host.geometry);
+			if host.accessibility_active() {
+				a11y::geometry(host.a11y, host.geometry);
+			}
 			let (size, scale) = (host.size(), host.scale());
 			app.resized(&mut host, size, scale);
-			let now = host.now();
-			host.draw(&mut app, now);
+			frame.get_or_insert_with(|| host.now());
+		}
+		if let Some(target) = frame {
+			host.draw(&mut app, target);
+		}
+		if moving {
+			host.request_frame();
+		}
+		if host.can_present()
+			&& let Some(event) = pending_share.take()
+		{
+			app.event(&mut host, event);
 		}
 	}
 }

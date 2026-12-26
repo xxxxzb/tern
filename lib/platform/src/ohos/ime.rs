@@ -20,7 +20,7 @@ pub(super) struct Ime {
 	connection: Option<Connection>,
 	focus:      Option<(u64, Target)>,
 	raw:        bool,
-	suspended:  bool,
+	focused:    bool,
 }
 
 struct Connection {
@@ -63,6 +63,13 @@ impl Drop for Ime {
 }
 
 impl Ime {
+	pub(super) fn composing(&self) -> bool {
+		SESSION
+			.lock()
+			.as_ref()
+			.is_some_and(|s| s.editor.composing())
+	}
+
 	pub(super) fn accepts(&self, id: u64) -> bool {
 		self.connection.as_ref().is_some_and(|c| c.id == id)
 	}
@@ -129,7 +136,7 @@ impl Ime {
 	}
 
 	pub(super) fn tapped(&mut self, kind: PointerType) {
-		if kind != PointerType::Touch || self.focus.is_none() || self.suspended {
+		if kind != PointerType::Touch || self.focus.is_none() || !self.focused {
 			return;
 		}
 		if let Some(c) = &self.connection {
@@ -152,16 +159,22 @@ impl Ime {
 	}
 
 	pub(super) fn set_focused(&mut self, focused: bool) {
-		self.suspended = !focused;
+		if self.focused == focused {
+			return;
+		}
+		self.focused = focused;
 		if focused {
 			self.connect(false);
 		} else {
 			self.connection = None;
+			if let Some(s) = SESSION.lock().as_mut() {
+				s.editor.cancel(|_| {});
+			}
 		}
 	}
 
 	fn connect(&mut self, show: bool) {
-		if self.focus.is_none() || self.suspended {
+		if self.focus.is_none() || !self.focused {
 			return;
 		}
 		if self.connection.is_none() {

@@ -12,6 +12,9 @@ extern "C" {
 void tern_ohos_init(const char *files_dir, const char *cache_dir);
 void stencil_ohos_bind(bool (*dispatch)(const char *, const char *const *, size_t));
 void stencil_ohos_open_url(const char *url);
+bool stencil_ohos_receive(int32_t fd);
+bool tern_ohos_push_enabled(const char *bundle);
+void stencil_ohos_push_token(const char *token);
 void stencil_ohos_clicked(const char *id);
 bool stencil_ohos_pending(uint64_t id);
 void stencil_ohos_cancel(uint64_t id);
@@ -34,8 +37,13 @@ void stencil_ohos_surface_destroyed(void *window);
 // XComponent down=0, up=1, move=2, cancel=3. Local pixels, monotonic nanoseconds.
 typedef struct { int32_t id; float x, y; } TouchPoint;
 void stencil_ohos_touch(void *window, int32_t action, const TouchPoint *points, size_t count, int64_t time_ns);
-// Native XComponent key code and ArkUI modifier bits (Ctrl=1, Shift=2, Alt=4, Fn=8).
-bool stencil_ohos_key(int32_t code, bool down, uint64_t modifiers, bool caps);
+// Post-IME ArkUI keys. Ctrl=1, Shift=2, Alt=4, Meta=8.
+bool stencil_ohos_key(int32_t device, int32_t code, bool down, uint32_t modifiers,
+                      uint32_t unicode, bool caps, bool num);
+void stencil_ohos_window_focus(bool focused);
+void stencil_ohos_keyboard(uint32_t start, uint32_t end, uint32_t duration, int32_t curve,
+                          double a, double b, double c, double d);
+void stencil_ohos_keyboard_end(bool showing, uint32_t height);
 bool stencil_ohos_back(void);
 void stencil_ohos_low_memory(void);
 

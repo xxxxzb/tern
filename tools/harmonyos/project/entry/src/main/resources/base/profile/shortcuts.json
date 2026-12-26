@@ -1,0 +1,64 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "attention",
+      "label": "$string:shortcut_attention",
+      "icon": "$media:shortcut_attention",
+      "wants": [
+        {
+          "bundleName": "io.github.xxxxzb.tern",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ternRoute": "attention"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "terminal",
+      "label": "$string:shortcut_terminal",
+      "icon": "$media:shortcut_terminal",
+      "wants": [
+        {
+          "bundleName": "io.github.xxxxzb.tern",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ternRoute": "terminal"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "agent",
+      "label": "$string:shortcut_agent",
+      "icon": "$media:shortcut_agent",
+      "wants": [
+        {
+          "bundleName": "io.github.xxxxzb.tern",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ternRoute": "agent"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "scan",
+      "label": "$string:shortcut_scan",
+      "icon": "$media:shortcut_scan",
+      "wants": [
+        {
+          "bundleName": "io.github.xxxxzb.tern",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ternRoute": "scan"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -96,6 +96,7 @@ tracing.workspace = true
 stencil-cfg.workspace = true
 
 [dev-dependencies]
+accesskit_consumer.workspace = true
 quick-xml.workspace = true
 serde_json.workspace = true
 # The `tray` example's log.
@@ -199,6 +200,7 @@ xkbcommon-dl.workspace = true
 zbus.workspace = true
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+accesskit_consumer.workspace = true
 aes-gcm = { workspace = true, optional = true, features = ["zeroize"] }
 getrandom = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }

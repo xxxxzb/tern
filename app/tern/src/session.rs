@@ -4593,6 +4593,8 @@ pub(crate) mod prompt;
 mod record;
 #[cfg(native)]
 mod relaunch;
+#[cfg(any(target_env = "ohos", all(test, native)))]
+pub(crate) mod routes;
 pub mod screen;
 pub mod shell_events;
 pub mod sqlite;

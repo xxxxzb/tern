@@ -1,4 +1,5 @@
 #include "tern.h"
+#include "accessibility.h"
 #include "services.h"
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include <limits.h>
@@ -8,6 +9,9 @@ static void surface_created(OH_NativeXComponent *component, void *window) {
     uint64_t width, height;
     if (OH_NativeXComponent_GetXComponentSize(component, window, &width, &height) == 0) {
         stencil_ohos_surface_created(window, width, height);
+        ArkUI_AccessibilityProvider *provider = NULL;
+        int status = OH_NativeXComponent_GetNativeAccessibilityProvider(component, &provider);
+        accessibility_attach(component, window, status == 0 ? provider : NULL);
     }
 }
 
@@ -19,6 +23,7 @@ static void surface_changed(OH_NativeXComponent *component, void *window) {
 }
 
 static void surface_destroyed(OH_NativeXComponent *component, void *window) {
+    accessibility_detach(component, window);
     stencil_ohos_surface_destroyed(window);
 }
 
@@ -43,21 +48,73 @@ static void touch(OH_NativeXComponent *component, void *window) {
     stencil_ohos_touch(window, event.type, points, count, event.timeStamp);
 }
 
-static bool key(OH_NativeXComponent *component, void *window) {
-    OH_NativeXComponent_KeyEvent *event;
-    OH_NativeXComponent_KeyAction action;
-    OH_NativeXComponent_KeyCode code;
-    uint64_t modifiers = 0;
-    if (OH_NativeXComponent_GetKeyEvent(component, &event) != 0 ||
-        OH_NativeXComponent_GetKeyEventAction(event, &action) != 0 ||
-        OH_NativeXComponent_GetKeyEventCode(event, &code) != 0 ||
-        action == OH_NATIVEXCOMPONENT_KEY_ACTION_UNKNOWN || code == KEY_BACK) {
-        return false;
+static napi_value key(napi_env env, napi_callback_info info) {
+    napi_value args[7], result;
+    size_t argc = 7;
+    int32_t device, code;
+    uint32_t modifiers, unicode;
+    bool down, caps, num;
+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 7 ||
+        napi_get_value_int32(env, args[0], &device) != napi_ok ||
+        napi_get_value_int32(env, args[1], &code) != napi_ok ||
+        napi_get_value_bool(env, args[2], &down) != napi_ok ||
+        napi_get_value_uint32(env, args[3], &modifiers) != napi_ok ||
+        napi_get_value_uint32(env, args[4], &unicode) != napi_ok ||
+        napi_get_value_bool(env, args[5], &caps) != napi_ok ||
+        napi_get_value_bool(env, args[6], &num) != napi_ok) {
+        napi_throw_type_error(env, NULL, "Expected a hardware key event");
+        return NULL;
     }
-    OH_NativeXComponent_GetKeyEventModifierKeyStates(event, &modifiers);
-    bool caps = false;
-    OH_NativeXComponent_GetKeyEventCapsLockState(event, &caps);
-    return stencil_ohos_key(code, action == OH_NATIVEXCOMPONENT_KEY_ACTION_DOWN, modifiers, caps);
+    napi_get_boolean(env, stencil_ohos_key(device, code, down, modifiers, unicode, caps, num), &result);
+    return result;
+}
+
+static napi_value keyboard(napi_env env, napi_callback_info info) {
+    napi_value args[8];
+    size_t argc = 8;
+    uint32_t start, end, duration;
+    int32_t curve;
+    double p[4];
+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 8 ||
+        napi_get_value_uint32(env, args[0], &start) != napi_ok ||
+        napi_get_value_uint32(env, args[1], &end) != napi_ok ||
+        napi_get_value_uint32(env, args[2], &duration) != napi_ok ||
+        napi_get_value_int32(env, args[3], &curve) != napi_ok) {
+        napi_throw_type_error(env, NULL, "Expected a keyboard transition");
+        return NULL;
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        if (napi_get_value_double(env, args[4 + i], &p[i]) != napi_ok) {
+            napi_throw_type_error(env, NULL, "Expected keyboard curve parameters");
+            return NULL;
+        }
+    }
+    stencil_ohos_keyboard(start, end, duration, curve, p[0], p[1], p[2], p[3]);
+    return NULL;
+}
+
+static napi_value keyboard_end(napi_env env, napi_callback_info info) {
+    napi_value args[2];
+    size_t argc = 2;
+    bool showing;
+    uint32_t height;
+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) == napi_ok && argc == 2 &&
+        napi_get_value_bool(env, args[0], &showing) == napi_ok &&
+        napi_get_value_uint32(env, args[1], &height) == napi_ok) {
+        stencil_ohos_keyboard_end(showing, height);
+    }
+    return NULL;
+}
+
+static napi_value window_focus(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t argc = 1;
+    bool focused;
+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) == napi_ok && argc == 1 &&
+        napi_get_value_bool(env, arg, &focused) == napi_ok) {
+        stencil_ohos_window_focus(focused);
+    }
+    return NULL;
 }
 
 static bool path(napi_env env, napi_value value, char *buffer) {
@@ -86,6 +143,36 @@ static napi_value open_url(napi_env env, napi_callback_info info) {
         path(env, arg, uri)) {
         stencil_ohos_open_url(uri);
     }
+    return NULL;
+}
+
+static napi_value receive_image(napi_env env, napi_callback_info info) {
+    napi_value arg, result;
+    size_t count = 1;
+    int32_t fd;
+    bool accepted = napi_get_cb_info(env, info, &count, &arg, NULL, NULL) == napi_ok && count == 1 &&
+                    napi_get_value_int32(env, arg, &fd) == napi_ok && fd >= 0 && stencil_ohos_receive(fd);
+    napi_get_boolean(env, accepted, &result);
+    return result;
+}
+
+static napi_value push_enabled(napi_env env, napi_callback_info info) {
+    char bundle[PATH_MAX];
+    size_t count = 1;
+    napi_value arg, result;
+    bool enabled = napi_get_cb_info(env, info, &count, &arg, NULL, NULL) == napi_ok &&
+        count == 1 && path(env, arg, bundle) && tern_ohos_push_enabled(bundle);
+    napi_get_boolean(env, enabled, &result);
+    return result;
+}
+
+static napi_value push_token(napi_env env, napi_callback_info info) {
+    char token[PATH_MAX];
+    size_t count = 1;
+    napi_value arg;
+    bool valid = napi_get_cb_info(env, info, &count, &arg, NULL, NULL) == napi_ok &&
+        count == 1 && path(env, arg, token);
+    stencil_ohos_push_token(valid ? token : NULL);
     return NULL;
 }
 
@@ -152,6 +239,17 @@ static napi_value config(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
+static napi_value set_accessibility(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count = 1;
+    bool enabled;
+    if (napi_get_cb_info(env, info, &count, &arg, NULL, NULL) == napi_ok && count == 1 &&
+        napi_get_value_bool(env, arg, &enabled) == napi_ok) {
+        accessibility_enabled(enabled);
+    }
+    return NULL;
+}
+
 static napi_value foreground(napi_env env, napi_callback_info info) {
     napi_value arg;
     size_t argc = 1;
@@ -162,6 +260,7 @@ static napi_value foreground(napi_env env, napi_callback_info info) {
         return NULL;
     }
     stencil_ohos_foreground(active);
+    accessibility_foreground(active);
     return NULL;
 }
 
@@ -211,7 +310,6 @@ static napi_value register_entry(napi_env env, napi_value exports) {
         if (napi_get_named_property(env, exports, OH_NATIVE_XCOMPONENT_OBJ, &object) != napi_ok ||
             napi_unwrap(env, object, &component) != napi_ok ||
             OH_NativeXComponent_RegisterCallback(component, &callbacks) != 0 ||
-            OH_NativeXComponent_RegisterKeyEventCallbackWithResult(component, key) != 0 ||
             OH_NativeXComponent_SetNeedSoftKeyboard(component, true) != 0) {
             napi_throw_error(env, NULL, "Could not register Tern XComponent");
             return NULL;
@@ -219,6 +317,10 @@ static napi_value register_entry(napi_env env, napi_value exports) {
     }
     static bool edit = true;
     const napi_property_descriptor methods[] = {
+        { .utf8name = "key", .method = key },
+        { .utf8name = "windowFocus", .method = window_focus },
+        { .utf8name = "keyboard", .method = keyboard },
+        { .utf8name = "keyboardEnd", .method = keyboard_end },
         { .utf8name = "origin", .method = origin },
         { .utf8name = "lowMemory", .method = low_memory },
         { .utf8name = "locale", .method = locale },
@@ -227,10 +329,14 @@ static napi_value register_entry(napi_env env, napi_value exports) {
         { .utf8name = "stop", .method = unbind_services },
         { .utf8name = "networkChanged", .method = network_changed },
         { .utf8name = "openUrl", .method = open_url },
+        { .utf8name = "receive", .method = receive_image },
+        { .utf8name = "pushEnabled", .method = push_enabled },
+        { .utf8name = "pushToken", .method = push_token },
         { .utf8name = "clicked", .method = clicked },
         { .utf8name = "picked", .method = picked },
         { .utf8name = "answer", .method = answered },
         { .utf8name = "config", .method = config },
+        { .utf8name = "accessibility", .method = set_accessibility },
         { .utf8name = "foreground", .method = foreground },
         { .utf8name = "insets", .method = insets },
         { .utf8name = "back", .method = back },

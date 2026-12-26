@@ -1,18 +1,54 @@
-import { AbilityConstant, common, Want, wantAgent } from '@kit.AbilityKit';
+import { AbilityConstant, common, UIAbility, Want, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { notificationManager } from '@kit.NotificationKit';
+
+import { liveView, stopLiveView } from './liveView';
+import { pushClick, refreshPush, registerPush, setGrants, startPush, stopPush } from './push';
+import { isPushRoute, pushId } from './pushRoute';
+
+export function startNotifications(ability: UIAbility): void {
+  startPush(ability);
+}
+
+export function stopNotifications(): void {
+  stopPush();
+  stopLiveView();
+}
 
 const clickAction = 'notification.open.';
 const flagClosed = 2; // NotificationFlagStatus.TYPE_CLOSE
 let pending: Promise<void> = Promise.resolve();
 
 export function notificationClick(want: Want, launch: AbilityConstant.LaunchParam): string | undefined {
-  if (launch.launchReasonMessage !== 'ReasonMessage_Notification' || !want.action?.startsWith(clickAction)) {
+  if (launch.launchReasonMessage !== 'ReasonMessage_Notification') {
     return undefined;
+  }
+  if (!want.action?.startsWith(clickAction)) {
+    return pushClick(want);
   }
   const id = want.parameters?.['notificationId'];
   return typeof id === 'string' ? id : undefined;
+}
+
+async function open(context: common.UIAbilityContext, label: string, id: number, target: string): Promise<WantAgent> {
+  try {
+    const ability = context.abilityInfo;
+    return await wantAgent.getWantAgent({
+      wants: [{
+        bundleName: ability.bundleName,
+        moduleName: ability.moduleName,
+        abilityName: ability.name,
+        action: clickAction + label,
+        parameters: { notificationId: target }
+      }],
+      actionType: wantAgent.OperationType.START_ABILITY,
+      requestCode: id,
+      actionFlags: [wantAgent.WantAgentFlags.CONSTANT_FLAG]
+    });
+  } catch (error) {
+    throw new Error(`Cannot create notification WantAgent (${(error as BusinessError).code})`);
+  }
 }
 
 async function perform(context: common.UIAbilityContext, op: string, args: string[]): Promise<void> {
@@ -20,34 +56,27 @@ async function perform(context: common.UIAbilityContext, op: string, args: strin
     if (op === 'notifyPermission') {
       if (!await notificationManager.isNotificationEnabled()) {
         await notificationManager.requestEnableNotification(context);
+        refreshPush();
       }
       return;
     }
 
+    if (op === 'notifyRegister') {
+      registerPush();
+      return;
+    }
     const label = args[0];
     const id = Number.parseInt(label.substring(0, 8), 16) & 0x7fffffff;
     if (op === 'notifyRemove') {
-      await notificationManager.cancel(id, label);
+      if (isPushRoute(args[1])) {
+        await notificationManager.cancel(pushId(args[1]));
+      } else {
+        await notificationManager.cancel(id, label);
+      }
       return;
     }
 
-    const ability = context.abilityInfo;
-    const agent = await wantAgent.getWantAgent({
-      wants: [{
-        bundleName: ability.bundleName,
-        moduleName: ability.moduleName,
-        abilityName: ability.name,
-        action: clickAction + label,
-        parameters: { notificationId: args[1] }
-      }],
-      actionType: wantAgent.OperationType.START_ABILITY,
-      requestCode: id,
-      actionFlags: [wantAgent.WantAgentFlags.CONSTANT_FLAG]
-    });
-    if (!agent) {
-      hilog.error(0x0000, 'Notifications', 'Cannot create notification WantAgent');
-      return;
-    }
+    const agent = await open(context, label, id, args[1]);
 
     const subtitle = args[3];
     const body = args[4];
@@ -68,6 +97,9 @@ async function perform(context: common.UIAbilityContext, op: string, args: strin
         }
       }
     };
+    if (args[6]) {
+      request.groupName = args[6];
+    }
     if (deviceInfo.sdkApiVersion >= 23) {
       request.notificationFlags = { lockScreenEnabled: flagClosed };
       if (silent) {
@@ -87,7 +119,16 @@ async function perform(context: common.UIAbilityContext, op: string, args: strin
 }
 
 export function notification(context: common.UIAbilityContext, op: string, args: string[]): void {
-  if (op !== 'notify' && op !== 'notifyRemove' && op !== 'notifyPermission') {
+  if (op === 'notifyGrants') {
+    setGrants(args);
+    return;
+  }
+  if (op === 'notifyLive' || op === 'notifyEnd') {
+    const id = Number.parseInt(args[0].substring(0, 8), 16) & 0x7fffffff;
+    liveView(context, id, op, args, (target: string) => open(context, args[0] + '.' + pushId(target), id, target));
+    return;
+  }
+  if (op !== 'notify' && op !== 'notifyRemove' && op !== 'notifyPermission' && op !== 'notifyRegister') {
     hilog.error(0x0000, 'Notifications', 'Unknown notification operation');
     return;
   }

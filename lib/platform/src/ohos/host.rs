@@ -18,6 +18,7 @@ use crate::{
 pub struct Host {
 	pub(super) window:    Option<OwnedWindow>,
 	pub(super) geometry:  Geometry,
+	pub(super) a11y:      u64,
 	pub(super) gate:      FrameGate,
 	pub(super) frame:     bool,
 	pub(super) due:       Option<f64>,
@@ -31,6 +32,7 @@ pub struct Host {
 	contacts:             Vec<usize>,
 	event_time:           Option<f64>,
 	presented:            bool,
+	pub(super) paste:     Option<ClipboardData>,
 	pub(super) selection: Option<(DialogId, u64, Vec<EditCommand>)>,
 }
 
@@ -44,6 +46,13 @@ impl Host {
 
 	pub(super) fn detach(&mut self, app: &mut impl App) {
 		self.selection = None;
+		self.blur(app);
+	}
+
+	pub(super) fn blur(&mut self, app: &mut impl App) {
+		if self.ime.composing() {
+			app.event(self, Event::Preedit { text: String::new(), cursor: None });
+		}
 		self.ime.set_focused(false);
 		self.cancel_touches(app);
 	}
@@ -291,7 +300,7 @@ impl Host {
 
 	/// Reads supported text and HTML representations.
 	pub fn clipboard(&self) -> ClipboardData {
-		clipboard::read()
+		self.paste.clone().unwrap_or_else(clipboard::read)
 	}
 
 	/// Reads the pasteboard without decoding images.
@@ -301,12 +310,12 @@ impl Host {
 
 	/// Lists pasteboard types supported for reading.
 	pub fn clipboard_types(&self) -> Vec<String> {
-		clipboard::types()
+		clipboard::types(self.paste.as_ref())
 	}
 
 	/// Reads the requested pasteboard representations.
 	pub fn clipboard_flavors(&self, types: &[&str]) -> Vec<(String, Vec<u8>)> {
-		clipboard::flavors(types)
+		clipboard::flavors(types, self.paste.as_ref())
 	}
 
 	/// Writes the supported representations to the pasteboard.
@@ -451,31 +460,4 @@ impl Host {
 	pub fn inspect_webview(&mut self, _id: crate::WebViewId) -> Option<crate::WebInspector> {
 		Some(crate::WebInspector::Unavailable(HostError::Unsupported.to_string()))
 	}
-}
-
-#[cfg(feature = "notifications")]
-impl Host {
-	/// Reports that remote push registration is unsupported.
-	pub fn register_push(&mut self) {
-		send_event(Event::PushToken(Err(HostError::Unsupported.to_string())));
-	}
-
-	/// No push keys are retained without a push provider.
-	pub const fn set_push_keys(&mut self, _: &[crate::PushKey]) {}
-
-	/// Whether the system can show live updates.
-	pub const fn live_activities(&self) -> bool {
-		false
-	}
-
-	/// Reports that live updates are unavailable.
-	pub const fn live_activity(
-		&mut self,
-		_: &crate::LiveActivity,
-	) -> Result<(), crate::LiveActivityError> {
-		Err(crate::LiveActivityError::Unsupported)
-	}
-
-	/// There are no ongoing live updates.
-	pub const fn end_live_activity(&mut self, _: &str, _: Option<&str>, _: crate::LiveActivityEnd) {}
 }

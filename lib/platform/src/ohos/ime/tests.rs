@@ -92,7 +92,9 @@ fn deleting_or_cancelling_a_preview_does_not_edit_the_terminal() {
 		marked("", 0)
 	]);
 	assert!(e.preview(&utf16("拼"), -1, -1, send));
+	assert!(e.composing());
 	e.cancel(send);
+	assert!(!e.composing());
 	e.finish(Target::Terminal, send);
 	assert_eq!(events.take(), [marked("拼", 3), marked("", 0)]);
 }
@@ -214,4 +216,23 @@ fn backspace_removes_the_character_before_the_caret() {
 	assert_eq!(e.surrounding(true, 4), utf16("a"));
 	assert_eq!(e.surrounding(false, 4), utf16("b"));
 	assert_eq!(taps(&events.take()), [Key::Backspace]);
+}
+
+#[test]
+fn resync_during_pinyin_and_focus_loss_keep_unsent_field_text() {
+	let mut e = Editor::default();
+	let events = RefCell::new(Vec::new());
+	let send = |ev| events.borrow_mut().push(ev);
+	let draft = field("草稿😀", (6, 6));
+	e.sync(&draft);
+	assert!(e.preview(&utf16("zhong"), -1, -1, send));
+	e.sync(&draft);
+	assert!(e.composing());
+	assert_eq!(e.surrounding(true, 20), utf16("草稿zhong"));
+	e.cancel(send);
+	e.sync(&draft);
+	e.finish(Target::Field, send);
+	assert_eq!(events.take(), [marked("zhong", 5), marked("", 0)]);
+	assert_eq!(e.surrounding(true, 20), utf16("草稿"));
+	assert_eq!(e.surrounding(false, 20), utf16("😀"));
 }

@@ -281,6 +281,8 @@ impl WindowGeometry {
 /// machine's, the window's size and place, who else is attached.
 #[derive(Default)]
 pub(super) struct Attached {
+	#[cfg(any(target_env = "ohos", all(test, native)))]
+	pub(super) routes:       super::routes::Routes,
 	/// A worker redialling this machine's daemon, which went away or has
 	/// not answered yet ([`Redial::awaited`]).
 	redial:                  Option<Redial>,
@@ -2168,6 +2170,12 @@ impl Session {
 		self.prioritize(&order, shown);
 		#[cfg(not(hosts))]
 		self.remember_shown_host();
+		#[cfg(target_env = "ohos")]
+		if !self.ephemeral
+			&& let Some(dir) = crate::settings::config_dir()
+		{
+			self.remember_route(&dir);
+		}
 	}
 
 	/// This window's edits host `host`'s daemon has not kept, when it takes

@@ -1,4 +1,5 @@
 #include "tern.h"
+#include "accessibility.h"
 #include "services.h"
 #include <errno.h>
 #include <pthread.h>
@@ -84,7 +85,9 @@ static void deliver(napi_env env, napi_value callback, void *context, void *data
     pthread_mutex_lock(&lock);
     bool current = active && active == context;
     pthread_mutex_unlock(&lock);
-    if (current && (!request->id || stencil_ohos_pending(request->id))) {
+    if (current && env && !strcmp(request->op, "a11y") && request->count == 3) {
+        accessibility_event(request->args[0], request->args[1], request->args[2]);
+    } else if (current && (!request->id || stencil_ohos_pending(request->id))) {
         bool delivered = env && callback && invoke(env, callback, request);
         if (!delivered && request->id) {
             stencil_ohos_cancel(request->id);

@@ -137,6 +137,51 @@ pub fn origin(setting: Option<&str>) -> Result<String, OriginError> {
 	Ok(text.trim_end_matches('/').to_owned())
 }
 
+#[cfg(any(test, target_env = "ohos"))]
+fn approved_gateway(setting: Option<&str>, pinned: Option<&str>) -> Option<String> {
+	let pin = pinned?;
+	let url = url::Url::parse(pin).ok()?;
+	(url.scheme() == "https" && url.origin().ascii_serialization() == pin && setting == Some(pin))
+		.then(|| pin.to_owned())
+}
+
+#[cfg(target_env = "ohos")]
+const PINNED: Option<&str> = option_env!("TERN_OHOS_PUSH_GATEWAY");
+
+#[cfg(target_env = "ohos")]
+static BUNDLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+#[cfg(target_env = "ohos")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tern_ohos_push_enabled(bundle: *const std::ffi::c_char) -> bool {
+	if bundle.is_null() || approved_gateway(PINNED, PINNED).is_none() {
+		return false;
+	}
+	// SAFETY: EntryAbility lends its terminated bundle name for the duration of
+	// this call.
+	let Ok(name) = unsafe { std::ffi::CStr::from_ptr(bundle) }.to_str() else {
+		return false;
+	};
+	!name.is_empty() && BUNDLE.get_or_init(|| name.to_owned()) == name
+}
+
+#[cfg(target_env = "ohos")]
+pub(crate) fn bundle() -> String {
+	BUNDLE.get().cloned().unwrap_or_default()
+}
+
+#[cfg(target_env = "ohos")]
+pub(crate) fn device_origin(setting: Option<&str>) -> Result<String, String> {
+	approved_gateway(setting, PINNED)
+		.filter(|_| BUNDLE.get().is_some())
+		.ok_or_else(|| stencil_platform::HostError::Unsupported.to_string())
+}
+
+#[cfg(not(target_env = "ohos"))]
+pub(crate) fn device_origin(setting: Option<&str>) -> Result<String, String> {
+	origin(setting).map_err(|e| e.to_string())
+}
+
 /// Registers this device (`POST /v1/devices`): its id and secret.
 ///
 /// # Errors
@@ -409,6 +454,23 @@ impl Transport for Http {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn harmony_requires_explicit_consent_to_the_exact_https_origin() {
+		let pin = Some("https://push.example.org");
+		assert_eq!(approved_gateway(pin, pin).as_deref(), pin);
+		assert_eq!(approved_gateway(None, pin), None);
+		assert_eq!(approved_gateway(pin, None), None);
+		assert_eq!(approved_gateway(Some("https://push.example.org.evil.test"), pin), None);
+		for invalid in [
+			"http://localhost",
+			"https://user@push.example.org",
+			"https://push.example.org/path",
+			"https://push.example.org?x",
+		] {
+			assert_eq!(approved_gateway(Some(invalid), Some(invalid)), None);
+		}
+	}
 
 	#[test]
 	fn a_gateway_is_https_or_plain_http_on_this_machine_only() {

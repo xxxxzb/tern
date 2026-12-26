@@ -66,6 +66,18 @@ stage=$(mktemp -d "$out/stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Tern"
 rsync -a --exclude .gitignore tools/harmonyos/project/ "$app/"
+if [[ ${TERN_OHOS_FLOAT_VIEW:-0} == 1 ]]; then
+    bun -e '
+        const manifest = Bun.file(process.argv[1]);
+        const hap = await manifest.json();
+        hap.module.requestPermissions.push({
+            name: "ohos.permission.FLOAT_VIEW",
+            reason: "$string:float_reason",
+            usedScene: { abilities: [hap.module.mainElement], when: "inuse" }
+        });
+        await Bun.write(manifest, JSON.stringify(hap));
+    ' "$app/entry/src/main/module.json5"
+fi
 mkdir -p "$app/entry/src/main/resources/rawfile"
 cp LICENSE THIRD-PARTY-NOTICES.txt "$app/entry/src/main/resources/rawfile/"
 mkdir -p "$app/AppScope/resources/base/media"

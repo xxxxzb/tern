@@ -264,14 +264,26 @@ pub mod ohos;
 #[cfg(target_env = "ohos")]
 pub use ohos::{Host, Proxy, run};
 #[cfg(all(test, not(target_env = "ohos")))]
+#[path = "ohos/a11y/mod.rs"]
+mod ohos_a11y;
+#[cfg(all(test, not(target_env = "ohos")))]
 #[path = "ohos/geometry.rs"]
 mod ohos_geometry;
 #[cfg(all(test, not(target_env = "ohos")))]
 #[path = "ohos/ime_test.rs"]
 mod ohos_ime;
 #[cfg(all(test, not(target_env = "ohos")))]
+#[path = "ohos/geometry_keyboard.rs"]
+mod ohos_keyboard;
+#[cfg(all(test, not(target_env = "ohos")))]
+#[path = "ohos/keys_layout.rs"]
+mod ohos_keys;
+#[cfg(all(test, not(target_env = "ohos")))]
 #[path = "ohos/refresh.rs"]
 mod ohos_refresh;
+#[cfg(all(test, unix, not(target_env = "ohos")))]
+#[path = "ohos/share.rs"]
+mod ohos_share;
 // The Android host's field sync with its input connection, tested everywhere.
 #[cfg(all(test, not(target_os = "android")))]
 #[allow(dead_code, reason = "only its tests run off Android")]

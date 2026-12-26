@@ -113,8 +113,35 @@ fn picked(app: &mut Tern, pane: u64, source: PickSource, result: &DialogResult) 
 /// Attaches files another app shared with Tern ([`super::received`]) to
 /// pane `pane`'s prompt, as the file picker's would be.
 #[cfg(native)]
-pub fn shared(app: &mut Tern, pane: u64, paths: &[PathBuf]) {
-	attach(app, pane, PickSource::Files, paths, &[]);
+pub(super) fn shared(app: &mut Tern, target: &super::received::Destination, paths: &[PathBuf]) {
+	#[cfg(not(target_env = "ohos"))]
+	attach(app, target.pane, PickSource::Files, paths, &[]);
+	#[cfg(target_env = "ohos")]
+	{
+		let [path] = paths else {
+			return;
+		};
+		let picture = picture_at(path);
+		app.stage.reclaim_terms(&mut app.session);
+		if stencil_platform::ohos::share::remaining(paths).is_none() || !target.current(&app.session)
+		{
+			return;
+		}
+		match picture {
+			Ok(Some((mime, bytes))) => {
+				app.paste_into(target.pane, "", vec![(String::from(mime), bytes)]);
+				super::touch::haptic(app, Haptic::Success);
+			},
+			Ok(None) => {
+				failed(
+					app,
+					&super::received::image_name(path),
+					&tr!("stage.attach.unsupported_picture"),
+				);
+			},
+			Err(why) => failed(app, &super::received::image_name(path), &why.to_string()),
+		}
+	}
 }
 
 /// A photo selection is an ordered series of pastes, not alternative

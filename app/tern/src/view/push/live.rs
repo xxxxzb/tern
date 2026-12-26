@@ -323,6 +323,60 @@ pub(super) fn waiting(s: &Session, host: HostId) -> Option<u64> {
 		.map(|pane| pane.id)
 }
 
+#[cfg(any(target_env = "ohos", test))]
+pub(super) fn local(app: &mut Tern) {
+	const ID: &str = "current";
+	let session = &app.session;
+	let front = app.push.active;
+	let entered = front == Some(true) && app.push.live.front != front;
+	app.push.live.front = front;
+	let task = (front == Some(false) && session.settings.agents.live_activity)
+		.then(|| {
+			session
+				.panes
+				.iter()
+				.filter_map(|pane| {
+					let host = session.remote_host_of(pane.id)?;
+					if host.link.state != crate::session::hosts::HostState::Connected {
+						return None;
+					}
+					let state = standing(session, pane);
+					match state {
+						AttentionState::Waiting | AttentionState::Working => Some((pane.id, state)),
+						_ => None,
+					}
+				})
+				.max_by_key(|&(pane, state)| {
+					(state == AttentionState::Waiting, Some(pane) == session.focus_id())
+				})
+		})
+		.flatten();
+	let previous = app
+		.system
+		.shown_live_activities()
+		.iter()
+		.find(|a| a.id == ID);
+	if let Some((pane, state)) = task
+		&& let Some(target) = session.notice_id(pane)
+	{
+		let state = serde_json::json!({
+				"target": target,
+				"state": if state == AttentionState::Waiting { "waiting" } else { "working" }
+		})
+		.to_string();
+		if previous.is_none_or(|shown| shown.state != state) {
+			app.system.live_activity(LiveActivity {
+				id: ID.into(),
+				state,
+				alert: false,
+				stale_s: STALE_S,
+			});
+		}
+	} else if previous.is_some() || entered {
+		app.system.end_live_activity(ID, None, LiveActivityEnd::Now);
+	}
+}
+
 /// Shows, updates and ends the hosts' surfaces as [`step`] says, for every
 /// grant held. An ended surface's update token is dead, and a surface
 /// shown waiting lacks its buttons: the worker hears both with what is
@@ -330,6 +384,11 @@ pub(super) fn waiting(s: &Session, host: HostId) -> Option<u64> {
 pub(super) fn sync(app: &mut Tern) {
 	if !app.system.live_activities() {
 		// Nothing runs where the system has none.
+		return;
+	}
+	#[cfg(any(target_env = "ohos", test))]
+	if cfg!(target_env = "ohos") {
+		local(app);
 		return;
 	}
 	let asked = app.session.settings.agents.live_activity;

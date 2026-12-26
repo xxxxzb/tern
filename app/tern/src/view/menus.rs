@@ -859,6 +859,14 @@ pub(super) fn layout_items(app: &Tern) -> Vec<MenuItem> {
 	let tab = app.session.tab();
 	let multi = tab.is_some_and(|t| t.root.leaves().len() > 1);
 	let mut items = vec![split_row()];
+	#[cfg(target_env = "ohos")]
+	if super::ohos_surfaces::can_float(&app.session) {
+		items.push(
+			MenuItem::new(stencil_i18n::tr!("phone.actions.float_view"))
+				.lead(Icon::Monitor)
+				.on_click(|doc: &mut Document| super::defer(doc, super::ohos_surfaces::show)),
+		);
+	}
 	if multi {
 		items.push(item(Command::Pip));
 		let zoom = if tab.is_some_and(|t| t.zoomed) {

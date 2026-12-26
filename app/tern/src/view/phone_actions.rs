@@ -184,6 +184,19 @@ fn this_pane(app: &mut Tern, page: NodeId) {
 			})
 		})
 		.mount(ui, group);
+	#[cfg(target_env = "ohos")]
+	if super::ohos_surfaces::can_float(s) {
+		Row::new(tr!("phone.actions.float_view"))
+			.icon(Icon::Monitor)
+			.key("float")
+			.on_click(|doc| {
+				crate::view::defer(doc, |app| {
+					phone_sheet::close(app);
+					super::ohos_surfaces::show(app);
+				})
+			})
+			.mount(ui, group);
+	}
 	Row::new(tr!("phone.actions.park_pane"))
 		.icon(Command::ParkPane.icon())
 		.key("park")

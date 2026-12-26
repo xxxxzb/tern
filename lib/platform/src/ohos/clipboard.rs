@@ -121,7 +121,17 @@ pub(super) fn read() -> ClipboardData {
 	})
 }
 
-pub(super) fn types() -> Vec<String> {
+pub(super) fn types(paste: Option<&ClipboardData>) -> Vec<String> {
+	if let Some(data) = paste {
+		let mut types = Vec::new();
+		if data.text.is_some() {
+			types.push(stencil_filetype::mime::TEXT_PLAIN.to_owned());
+		}
+		if data.html.is_some() {
+			types.push(stencil_filetype::mime::TEXT_HTML.to_owned());
+		}
+		return types;
+	}
 	access(|board| {
 		let mut count = 0;
 		let mut types = Vec::new();
@@ -143,12 +153,12 @@ pub(super) fn types() -> Vec<String> {
 	})
 }
 
-pub(super) fn flavors(requested: &[&str]) -> Vec<(String, Vec<u8>)> {
+pub(super) fn flavors(requested: &[&str], paste: Option<&ClipboardData>) -> Vec<(String, Vec<u8>)> {
 	if !requested.iter().any(|name| Text::from_mime(name).is_some()) {
 		return Vec::new();
 	}
-	let mut data = std::cell::LazyCell::new(read);
-	types()
+	let mut data = std::cell::LazyCell::new(|| paste.cloned().unwrap_or_else(read));
+	types(paste)
 		.into_iter()
 		.filter(|name| requested.contains(&name.as_str()))
 		.filter_map(|name| {

@@ -880,6 +880,8 @@ pub struct Drag {
 /// The mounted stage.
 #[derive(Default)]
 pub struct Stage {
+	#[cfg(target_env = "ohos")]
+	pub(super) ime_pan: bool,
 	/// `.tn-stage`.
 	root:               NodeId,
 	/// Every pane of every tab.
@@ -4739,6 +4741,10 @@ pub fn fit(app: &mut Tern) {
 	let visible_set: HashSet<u64> = visible.iter().copied().collect();
 	let motion = stage.motion.as_ref();
 	let traveling = |id| motion.is_some_and(|m| m.travels.contains_key(&id));
+	#[cfg(target_env = "ohos")]
+	let keyboard_moving = stage.ime_pan;
+	#[cfg(not(target_env = "ohos"))]
+	let keyboard_moving = false;
 	let mut plans = Vec::new();
 	// Panes whose scrollback rewrap waits for the rearrangement to land.
 	let mut postponed = Vec::new();
@@ -4772,7 +4778,9 @@ pub fn fit(app: &mut Tern) {
 			view.surfaces.request_fit();
 			continue;
 		};
-		let sizing = if held || pane.term.is_none() {
+		let sizing = if keyboard_moving {
+			Sizing::Keyboard
+		} else if held || pane.term.is_none() {
 			Sizing::Fixed
 		} else if pane.hibernated {
 			Sizing::Local
@@ -4877,6 +4885,7 @@ pub fn fit(app: &mut Tern) {
 			&& !view.surfaces.folding()
 			&& !(wrote && ui.needs_flush())
 			&& !traveling(view.id)
+			&& !keyboard_moving
 			&& !postponed.contains(&view.id);
 		view.pace.after_fit(ui, view.root, settled);
 		view.pace.follow(ui, false);

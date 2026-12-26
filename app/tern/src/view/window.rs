@@ -1410,6 +1410,33 @@ fn paste_held(app: &mut Tern, clipboard: &dyn stencil_window::Clipboard) -> bool
 	true
 }
 
+#[cfg(any(target_env = "ohos", all(test, native)))]
+pub(super) fn watch_reader(app: &mut Tern) {
+	use stencil_ui::EventKind;
+
+	// AccessKit dispatches directly to the document, bypassing host_event.
+	let root = app.ui.root();
+	for kind in [EventKind::PointerDown, EventKind::BeforeInput, EventKind::Input] {
+		app.ui.on_capture(root, kind, |doc, _| {
+			super::defer_tracked(doc, super::push::cancel_navigation);
+		});
+	}
+}
+
+#[cfg(any(target_env = "ohos", all(test, native)))]
+pub(super) fn cancel_for_navigation(app: &mut Tern, event: &SystemEvent) {
+	if matches!(
+		event,
+		SystemEvent::OpenFiles(_)
+			| SystemEvent::Received(_)
+			| SystemEvent::OpenUrl(_)
+			| SystemEvent::NotificationClicked { .. }
+	) {
+		app.drain_deferred();
+		super::push::cancel_navigation(app);
+	}
+}
+
 impl Doc for Tern {
 	const SERVICES: &'static [stencil_window::Service] =
 		&[stencil_webview::service::<Self>(), stencil_window::system::service::<Self>()];
@@ -1611,6 +1638,28 @@ impl Doc for Tern {
 	}
 
 	fn host_event(&mut self, host: &mut Host, event: &Event) -> bool {
+		#[cfg(target_env = "ohos")]
+		if let Event::KeyboardAnimation(moving) = event {
+			self.stage.ime_pan = *moving;
+			return true;
+		}
+		#[cfg(target_env = "ohos")]
+		if matches!(
+			event,
+			Event::Key { down: true, .. }
+				| Event::PointerDown { .. }
+				| Event::Text(_)
+				| Event::Command(_)
+				| Event::SelectText { .. }
+				| Event::Scroll { .. }
+				| Event::Swipe { .. }
+				| Event::FingerSwipe { .. }
+				| Event::Back
+				| Event::AccessibilityAction(_)
+		) || matches!(event, Event::Preedit { text, .. } if !text.is_empty())
+		{
+			super::push::cancel_navigation(self);
+		}
 		self.stage.reclaim_terms(&mut self.session);
 		self.drain_deferred();
 		// The window the user works in sizes the programs it shows, though
@@ -1718,6 +1767,10 @@ impl Doc for Tern {
 		// The banners' clocks run while the window is in front.
 		super::banners::rearm(self);
 		if focused {
+			#[cfg(target_env = "ohos")]
+			{
+				self.ohos_summary = super::ohos_surfaces::Summary::default();
+			}
 			crate::filetree::refresh_status(&self.session);
 			super::git::window_focus(self, true);
 			#[cfg(target_os = "macos")]
@@ -1803,6 +1856,11 @@ impl Doc for Tern {
 				self.session.set_wake(std::mem::take(&mut self.launch.wake));
 				self.render();
 			}
+		}
+		#[cfg(target_env = "ohos")]
+		{
+			super::push::follow_ohos(self);
+			super::routes::follow(self);
 		}
 		// The daemon settling and pane exits arrive by session wake. They
 		// release launch work and the permissions guide below.
@@ -1960,6 +2018,8 @@ impl HasSystem for Tern {
 	fn system_event(&mut self, event: &SystemEvent) {
 		self.stage.reclaim_terms(&mut self.session);
 		self.edited();
+		#[cfg(target_env = "ohos")]
+		cancel_for_navigation(self, event);
 		match event {
 			SystemEvent::OpenFiles(paths) => {
 				super::file::open_files(self, paths);
@@ -2043,6 +2103,10 @@ impl HasSystem for Tern {
 			// (`tern remote attach`) shows it; any other opens as a link in
 			// the focused pane would.
 			SystemEvent::OpenUrl(url) => {
+				#[cfg(target_env = "ohos")]
+				if super::routes::open_url(self, url) {
+					return;
+				}
 				#[cfg(native)]
 				if super::received::open_url(url) || super::pair::open_url(self, url) {
 					return;

@@ -1,18 +1,47 @@
-import { AbilityConstant, abilityAccessCtrl, Configuration, Want, ConfigurationConstant, UIAbility } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, Want, ConfigurationConstant, UIAbility } from '@kit.AbilityKit';
 import { promptAction, window } from '@kit.ArkUI';
 import { i18n } from '@kit.LocalizationKit';
 import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
-import { notification, notificationClick } from '../notifications';
 import { haptic } from '../haptics';
+import { EditMenu } from '../edit';
+import { ShareReceiver } from '../receive';
+import { SEND_IMAGE } from '../share';
+import { startNotifications, stopNotifications, notification, notificationClick } from '../notifications';
+import { refreshPush } from '../push';
+import { KeyboardWindow } from '../keyboard';
 import { pick } from '../picker';
+import { publishCards } from '../surfaces/cards';
+import { TaskFloat } from '../surfaces/TaskFloat';
+import { TaskStatus } from '../surfaces/status';
+import { routeUrl } from '../routes';
 import tern from 'libentry.so';
 
 export default class EntryAbility extends UIAbility {
+  private keyboard?: KeyboardWindow;
   private main?: window.Window;
   private startupFailed: boolean = false;
   private scanning: boolean = false;
+  private tasks: TaskStatus = new TaskStatus();
+  private taskFloat: TaskFloat = new TaskFloat();
+  private edits?: EditMenu;
+  private shares: ShareReceiver = new ShareReceiver();
+  private shareError?: Resource;
+  private loaded: boolean = false;
+  private bottomInset: number = 0;
+
+  private reportShareError = (message?: Resource): void => {
+    this.shareError = message ?? this.shareError;
+    if (this.loaded && this.main && this.shareError) {
+      try {
+        this.main.getUIContext().getPromptAction().showToast({ message: this.shareError });
+        this.shareError = undefined;
+      } catch (error) {
+        hilog.warn(0, 'Tern', 'Cannot show share error (%{public}d)', error.code);
+      }
+    }
+  };
 
   private openPairingLink(uri: string): boolean {
     if (uri.length > 1024 || !uri.startsWith('tern://pair?') || uri.includes('\0')) {
@@ -81,11 +110,12 @@ export default class EntryAbility extends UIAbility {
       const cutout = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
       const navigation = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
       const keyboard = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD);
+      this.bottomInset = Math.max(system.bottomRect.height, cutout.bottomRect.height, navigation.bottomRect.height);
       tern.insets(
         Math.max(system.leftRect.width, cutout.leftRect.width, navigation.leftRect.width),
         Math.max(system.topRect.height, cutout.topRect.height, navigation.topRect.height),
         Math.max(system.rightRect.width, cutout.rightRect.width, navigation.rightRect.width),
-        Math.max(system.bottomRect.height, cutout.bottomRect.height, navigation.bottomRect.height),
+        this.bottomInset,
         keyboard.bottomRect.height
       );
     } catch (error) {
@@ -117,8 +147,17 @@ export default class EntryAbility extends UIAbility {
         await this.scan();
       } else if (op === 'pick') {
         await pick(this.context, args);
+      } else if (op === 'taskStatus') {
+        if (this.tasks.update(args, Date.now())) {
+          publishCards(this.context, this.tasks.card);
+        }
+        this.taskFloat.update(this.tasks);
+      } else if (op === 'ternRoute' && args[0] === 'float') {
+        await this.taskFloat.toggle(this.context, this.tasks);
       } else if (op.startsWith('notify')) {
         notification(this.context, op, args);
+      } else if (op === 'shareFailed') {
+        this.reportShareError($r('app.string.share_invalid'));
       } else if (op === 'failed') {
         this.startupFailed = true;
         await this.reportFailure();
@@ -131,20 +170,9 @@ export default class EntryAbility extends UIAbility {
           tern.edit(args[0], -1);
           return;
         }
-        const buttons: [promptAction.Button, promptAction.Button?, promptAction.Button?, promptAction.Button?] = [{ text: args[1], color: '' }];
-        for (let i = 3; i < args.length; i += 2) {
-          buttons.push({ text: args[i], color: '' });
-        }
-        const result = await this.main.getUIContext().getPromptAction().showActionMenu({ buttons: buttons });
-        if (args[result.index * 2 + 2] === 'paste') {
-          const access = await abilityAccessCtrl.createAtManager()
-            .requestPermissionsFromUser(this.context, ['ohos.permission.READ_PASTEBOARD']);
-          if (access.authResults[0] !== 0) {
-            tern.edit(args[0], -1);
-            return;
-          }
-        }
-        tern.edit(args[0], result.index);
+        this.edits?.close();
+        this.edits = new EditMenu(args);
+        await this.edits.open(this.main.getUIContext(), this.bottomInset);
       } else if (op === 'message') {
         if (!this.main) {
           tern.answer(args[0], -1);
@@ -176,6 +204,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launch: AbilityConstant.LaunchParam): void {
     hilog.info(0, 'Tern', 'Ability created');
+    startNotifications(this);
     tern.locale(i18n.System.getSystemLanguage(), i18n.System.is24HourClock());
     tern.init(this.context.filesDir, this.context.cacheDir, (op: string, args: string[]) => {
       this.service(op, args);
@@ -194,18 +223,35 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, launch: AbilityConstant.LaunchParam): void {
-    if (want.uri && this.openPairingLink(want.uri)) {
+    if (launch.launchReason === AbilityConstant.LaunchReason.APP_RECOVERY ||
+      launch.launchReason === AbilityConstant.LaunchReason.CONTINUATION) {
+      return;
+    }
+    if (want.action === SEND_IMAGE) {
+      this.shares.receive(want, this.context.abilityInfo.bundleName, this.reportShareError);
       return;
     }
     const id = notificationClick(want, launch);
     if (id) {
       tern.clicked(id);
+      return;
+    }
+    const route = routeUrl(want.parameters?.['ternRoute']);
+    if (route) {
+      tern.openUrl(route);
+    } else if (want.uri) {
+      this.openPairingLink(want.uri);
     }
   }
 
   onDestroy(): void {
+    this.taskFloat.foreground();
+    this.taskFloat.close();
+    this.edits?.close();
+    this.shares.stop();
     this.network?.unregister(() => {});
     this.network = undefined;
+    stopNotifications();
     tern.stop();
   }
 
@@ -213,12 +259,17 @@ export default class EntryAbility extends UIAbility {
     try {
       const main = stage.getMainWindowSync();
       this.main = main;
+      this.keyboard = new KeyboardWindow(main);
       main.setImmersiveModeEnabledState(true);
       this.onConfigurationUpdate(this.context.config);
       main.on('avoidAreaChange', this.updateInsets);
       main.on('windowRectChange', this.updateInsets);
       this.updateInsets();
-      stage.loadContent('pages/Index').then(() => this.reportFailure()).catch(() => {
+      stage.loadContent('pages/Index').then(() => {
+        this.loaded = true;
+        this.reportShareError();
+        return this.reportFailure();
+      }).catch(() => {
         this.startupFailed = true;
         this.reportFailure();
       });
@@ -243,7 +294,13 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
+    this.taskFloat.foreground();
+    this.taskFloat.close();
+    this.edits?.close();
+    this.loaded = false;
     const main = this.main;
+    this.keyboard?.close();
+    this.keyboard = undefined;
     this.main = undefined;
     try {
       main?.off('avoidAreaChange', this.updateInsets);
@@ -265,12 +322,17 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    this.taskFloat.foreground(this.main);
+    refreshPush();
     this.checkRoute();
     this.updateInsets();
+    this.keyboard?.refreshFocus();
     tern.foreground(true);
   }
 
   onBackground(): void {
+    this.taskFloat.foreground();
+    this.edits?.close();
     tern.foreground(false);
   }
 }

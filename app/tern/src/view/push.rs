@@ -57,7 +57,9 @@ mod live;
 use std::time::Duration;
 
 use stencil_i18n::tr;
-use stencil_window::system::{LiveActivityEnd, PushKey, PushToken};
+#[cfg(not(target_env = "ohos"))]
+use stencil_window::system::LiveActivityEnd;
+use stencil_window::system::{PushKey, PushToken};
 use web_time::Instant;
 
 use super::{
@@ -77,6 +79,8 @@ use crate::{
 };
 
 pub(in crate::view) fn install(app: &mut Tern) {
+	#[cfg(target_env = "ohos")]
+	super::window::watch_reader(app);
 	let owner = app.stage.root();
 	app.subscribe(owner, &[Capability::Push], poll);
 	reactive::install::<View>(&mut app.ui, owner, ());
@@ -128,11 +132,13 @@ struct Seen {
 #[derive(Debug)]
 struct Click {
 	/// The notification's id.
-	id:    String,
+	id:       String,
 	/// The host was asked to connect for it.
-	asked: bool,
+	asked:    bool,
 	/// When it was made.
-	since: Instant,
+	since:    Instant,
+	#[cfg(any(target_env = "ohos", test))]
+	deadline: f64,
 }
 
 /// Whether notifications reach the phone while Tern is closed (Settings ›
@@ -217,8 +223,8 @@ pub fn status(app: &Tern) -> Status {
 	if !settings.agents.notify_needs_attention && !settings.agents.notify_turn_finished {
 		return Status::Off;
 	}
-	if let Err(error) = gateway::origin(settings.push_gateway.as_deref()) {
-		return Status::Unavailable(error.to_string());
+	if let Err(error) = gateway::device_origin(settings.push_gateway.as_deref()) {
+		return Status::Unavailable(error);
 	}
 	match &app.push.token {
 		Some(Ok(_)) => Status::On,
@@ -311,6 +317,10 @@ pub fn presence(app: &mut Tern, active: bool) {
 /// connection they are on, each with what the grant said to push. Nothing
 /// while the system gave no push token, when no push may arrive at all.
 pub fn pushing(app: &Tern) -> Vec<(HostId, Pushes)> {
+	#[cfg(target_env = "ohos")]
+	if gateway::device_origin(app.session.settings.push_gateway.as_deref()).is_err() {
+		return Vec::new();
+	}
 	let (Some(Ok(_)), Some(seen)) = (&app.push.token, &app.push.seen) else {
 		return Vec::new();
 	};
@@ -375,8 +385,19 @@ pub fn clicked(app: &mut Tern, id: &str) -> bool {
 	if push::pushed(id).is_none() && push::surface(id).is_none() {
 		return false;
 	}
-	app.push.click = Some(Click { id: id.to_owned(), asked: false, since: Instant::now() });
-	follow(app);
+	app.push.click = Some(Click {
+		id: id.to_owned(),
+		asked: false,
+		since: Instant::now(),
+		#[cfg(any(target_env = "ohos", test))]
+		deadline: app.ui.now + CLICK_WAIT.as_secs_f64() * 1000.0,
+	});
+	if cfg!(target_env = "ohos") {
+		super::notices::bring_forward(app, None);
+		app.ui.wake_at(app.ui.now);
+	} else {
+		follow(app);
+	}
 	true
 }
 
@@ -427,7 +448,9 @@ fn hold(app: &mut Tern) {
 /// Whether the hosts are asked for live activities: Live Activity is on
 /// and the system has them.
 const fn live_asked(app: &Tern) -> bool {
-	app.session.settings.agents.live_activity && app.system.live_activities()
+	!cfg!(target_env = "ohos")
+		&& app.session.settings.agents.live_activity
+		&& app.system.live_activities()
 }
 
 /// Whether Settings shows the Live Activity switch: on a phone whose
@@ -447,7 +470,13 @@ pub fn sync(app: &mut Tern) {
 		return;
 	}
 	hold(app);
-	if !app.push.asked
+	#[cfg(target_env = "ohos")]
+	let allowed = !app.session.is_ephemeral()
+		&& gateway::device_origin(app.session.settings.push_gateway.as_deref()).is_ok();
+	#[cfg(not(target_env = "ohos"))]
+	let allowed = true;
+	if allowed
+		&& !app.push.asked
 		&& super::notices::asks_ahead(&app.session.settings.agents, app.session.hosts())
 	{
 		app.push.asked = true;
@@ -464,7 +493,7 @@ pub fn sync(app: &mut Tern) {
 	clear_seen(app);
 	// Followed from `poll`: a click switches sessions, which this render
 	// already drew.
-	if due(app) {
+	if !cfg!(target_env = "ohos") && due(app) {
 		app.service_wake(Capability::Push).wake();
 	}
 }
@@ -495,6 +524,7 @@ pub fn poll(app: &mut Tern) {
 		app.system.set_push_keys(&keys);
 		// A grant that ended posts no more: its surface ends with it, and
 		// no activity is left to have a token.
+		#[cfg(not(target_env = "ohos"))]
 		for ended in &app.push.keys {
 			if !keys.iter().any(|key| key.grant == ended.grant) {
 				app.system
@@ -511,7 +541,9 @@ pub fn poll(app: &mut Tern) {
 	if told {
 		sync(app);
 	}
-	follow(app);
+	if !cfg!(target_env = "ohos") {
+		follow(app);
+	}
 }
 
 /// Host `host`'s connection while it is attached and remote.
@@ -595,16 +627,19 @@ fn want(app: &mut Tern) {
 	}
 	let settings = &app.session.settings;
 	let wanted = Want {
-		gateway:     gateway::origin(settings.push_gateway.as_deref()).map_err(|e| e.to_string()),
-		bundle:      stencil_platform::app_identity().id.clone(),
-		token:       app.push.token.clone().and_then(Result::ok),
-		needs:       settings.agents.notify_needs_attention,
-		turns:       settings.agents.notify_turn_finished,
-		device:      crate::daemon::identity::hostname(),
-		hosts:       wants,
-		activity:    live_asked(app),
+		gateway: gateway::device_origin(settings.push_gateway.as_deref()),
+		#[cfg(target_env = "ohos")]
+		bundle: gateway::bundle(),
+		#[cfg(not(target_env = "ohos"))]
+		bundle: stencil_platform::app_identity().id.clone(),
+		token: app.push.token.clone().and_then(Result::ok),
+		needs: settings.agents.notify_needs_attention,
+		turns: settings.agents.notify_turn_finished,
+		device: crate::daemon::identity::hostname(),
+		hosts: wants,
+		activity: live_asked(app),
 		start_token: app.push.start.clone(),
-		tokens:      app.push.tokens.clone(),
+		tokens: app.push.tokens.clone(),
 	};
 	app.push.seen = Some(Seen {
 		gateway: settings.push_gateway.clone(),
@@ -634,6 +669,76 @@ fn worker(app: &mut Tern) -> Option<&Worker> {
 		}
 	}
 	app.push.worker.as_ref()
+}
+
+#[cfg(any(target_env = "ohos", test))]
+pub(super) fn cancel_navigation(app: &mut Tern) {
+	app.push.click = None;
+	app.session
+		.request_route(crate::session::routes::Route::Idle);
+}
+
+#[cfg(any(target_env = "ohos", test))]
+fn push_route(app: &Tern) -> Option<crate::session::routes::Route> {
+	use crate::session::routes::Route;
+
+	let (address, pane) = match target(app) {
+		Target::Pending => return None,
+		Target::Unheld => return Some(Route::List),
+		Target::Pane(address, pane) => (address, pane),
+	};
+	let session = &app.session;
+	let mut hosts = session
+		.hosts()
+		.iter()
+		.filter(|h| !h.is_local() && h.address() == address);
+	let Some(host) = hosts.next() else {
+		return session.arriving().is_none().then_some(Route::List);
+	};
+	if hosts.next().is_some() {
+		return Some(Route::List);
+	}
+	match host.link.state {
+		HostState::Failed(_) => return Some(Route::List),
+		HostState::Connected if !session.host_arriving(host.id) => {},
+		_ => return None,
+	}
+	let id = match pane {
+		Some(n) if native(n) == n => tagged(host.id, n),
+		None => {
+			let Some(id) = live::waiting(session, host.id) else {
+				return Some(Route::List);
+			};
+			id
+		},
+		_ => return Some(Route::List),
+	};
+	Some(
+		session
+			.notice_id(id)
+			.and_then(|id| Route::notification(&id))
+			.unwrap_or(Route::List),
+	)
+}
+
+#[cfg(any(target_env = "ohos", test))]
+pub(super) fn follow_ohos(app: &mut Tern) {
+	let Some(click) = &app.push.click else {
+		return;
+	};
+	if !app.session.local_settled() {
+		return;
+	}
+	let route = if app.ui.now >= click.deadline {
+		crate::session::routes::Route::List
+	} else if let Some(route) = push_route(app) {
+		route
+	} else {
+		app.ui.wake_at(click.deadline);
+		return;
+	};
+	app.push.click = None;
+	app.session.request_route(route);
 }
 
 /// Where the host a click is about stands.
@@ -857,6 +962,168 @@ mod tests {
 			.is_some_and(|term| {
 				crate::attention::prompt(term.screen(), "").is_some_and(|p| p.is_tool_approval())
 			})
+	}
+
+	fn waiting_push(app: &mut Tern) -> (HostId, u64) {
+		let home = app.session.space;
+		let host = app.session.stage_host("me@devbox").unwrap();
+		app.session.new_space_on(host, None);
+		let pane = app.session.focus_id().unwrap();
+		app.session.switch_space(home);
+		let address = app.session.host(host).unwrap().address().to_owned();
+		app.push.held = Some(vec![("g2".into(), address)]);
+		assert!(clicked(app, &push::id("g2", native(pane))));
+		follow_ohos(app);
+		(host, pane)
+	}
+
+	#[test]
+	fn ohos_push_waits_for_the_host_then_opens_only_the_requested_pane() {
+		use super::super::{phone as shell, routes};
+
+		let mut app = phone();
+		let home = app.session.space;
+		let (host, pane) = waiting_push(&mut app);
+		routes::follow(&mut app);
+		assert_eq!(app.session.space, home);
+		assert_eq!(shell::state(&app)["drawer"], false);
+		app.session.set_host_state(host, HostState::Connected);
+		follow_ohos(&mut app);
+		routes::follow(&mut app);
+		assert_eq!(app.session.focus_id(), Some(pane));
+
+		app.session.new_tab();
+		let other = app.session.focus_id();
+		app.session.drop_tab(app.session.tab_of(pane).unwrap());
+		app.session.set_host_state(host, HostState::Connecting);
+		assert!(clicked(&mut app, &push::id("g2", native(pane))));
+		follow_ohos(&mut app);
+		routes::follow(&mut app);
+		assert_eq!(shell::state(&app)["drawer"], false);
+		app.session.set_host_state(host, HostState::Connected);
+		follow_ohos(&mut app);
+		routes::follow(&mut app);
+		assert_eq!(app.session.focus_id(), other);
+		assert_eq!(shell::state(&app)["drawer"], true);
+	}
+
+	#[test]
+	fn ohos_shortcut_and_notification_supersede_a_connecting_push() {
+		use stencil_window::system::SystemEvent;
+
+		use super::super::{phone as shell, routes, window};
+
+		for event in [
+			SystemEvent::OpenUrl("tern-internal://attention".into()),
+			SystemEvent::NotificationClicked { id: "pane:ohos:expired".into(), action: None },
+		] {
+			let mut app = phone();
+			let home = app.session.space;
+			let (host, _) = waiting_push(&mut app);
+			window::cancel_for_navigation(&mut app, &event);
+			match event {
+				SystemEvent::OpenUrl(url) => assert!(routes::open_url(&mut app, &url)),
+				SystemEvent::NotificationClicked { id, .. } => {
+					assert!(super::super::notices::clicked(&mut app, &id, None));
+				},
+				_ => unreachable!(),
+			}
+			app.session.set_host_state(host, HostState::Connected);
+			follow_ohos(&mut app);
+			routes::follow(&mut app);
+			assert_eq!(app.session.space, home);
+			assert_eq!(shell::state(&app)["drawer"], true);
+		}
+	}
+
+	#[test]
+	fn ohos_reader_press_cancels_both_pending_destinations() {
+		use stencil_ui::{
+			Tag,
+			a11y::{
+				self,
+				accesskit::{Action, ActionRequest, TreeId},
+			},
+		};
+
+		use super::super::{phone as shell, routes, window};
+
+		let mut app = phone();
+		let home = app.session.space;
+		let (host, _) = waiting_push(&mut app);
+		app.session
+			.request_route(crate::session::routes::Route::List);
+		window::watch_reader(&mut app);
+		let button = app.ui.create(Tag::Button);
+		app.ui.append(app.ui.body(), button);
+		assert!(app.ui.accessibility_action(&ActionRequest {
+			action:      Action::Click,
+			target_tree: TreeId::ROOT,
+			target_node: a11y::node_id(button),
+			data:        None,
+		}));
+		app.drain_deferred();
+		app.session.set_host_state(host, HostState::Connected);
+		follow_ohos(&mut app);
+		routes::follow(&mut app);
+		assert_eq!(app.session.space, home);
+		assert_eq!(shell::state(&app)["drawer"], false);
+	}
+
+	#[test]
+	fn ohos_routes_wait_for_a_live_pane_and_never_answer_its_approval() {
+		use stencil_window::system::{HasSystem as _, SystemEvent};
+
+		use super::super::{phone as shell, routes};
+
+		let mut app = phone();
+		let home = app.session.space;
+		let host = app.session.stage_host("me@devbox").expect("a host");
+		app.session.new_space_on(host, None);
+		let pane = app.session.focus_id().expect("a remote pane");
+		let sent = asking(&mut app.session, pane);
+		app.session.pane_mut(pane).expect("a remote pane").error = None;
+		let id = app.session.notice_id(pane).expect("a route to that pane");
+		app.session.switch_space(home);
+		app.system_event(&SystemEvent::NotificationClicked {
+			id:     id.clone(),
+			action: Some(String::from("allow-once")),
+		});
+		routes::follow(&mut app);
+		assert_eq!(app.session.space, home);
+		app.session.set_host_state(host, HostState::Connected);
+		routes::follow(&mut app);
+		assert_eq!(app.session.focus_id(), Some(pane));
+		app.session.switch_space(home);
+		routes::follow(&mut app);
+		assert_eq!(app.session.space, home, "a reconnect must not replay a tap");
+
+		shell::open(&mut app);
+		assert!(routes::open_url(&mut app, "tern-internal://attention"));
+		routes::follow(&mut app);
+		assert_eq!(app.session.focus_id(), Some(pane));
+		assert_eq!(shell::state(&app)["drawer"], false);
+		assert!(asks(&app, pane));
+		assert!(sent.lock().is_empty());
+
+		report(&mut app.session, pane, "state=blocked:kind=question:app=omp");
+		app.session.switch_space(home);
+		assert!(routes::open_url(&mut app, "tern-internal://attention"));
+		routes::follow(&mut app);
+		assert_eq!(app.session.space, home);
+		assert_eq!(shell::state(&app)["drawer"], true);
+		report(&mut app.session, pane, "state=blocked:kind=permission:app=omp");
+		assert!(routes::open_url(&mut app, "tern-internal://attention"));
+		routes::follow(&mut app);
+		assert_eq!(app.session.focus_id(), Some(pane));
+		app.session.new_tab();
+		let other = app.session.focus_id();
+		app.session
+			.drop_tab(app.session.tab_of(pane).expect("the closed tab"));
+		app.system_event(&SystemEvent::NotificationClicked { id, action: None });
+		routes::follow(&mut app);
+		assert_eq!(shell::state(&app)["drawer"], true);
+		assert_eq!(app.session.focus_id(), other);
 	}
 
 	#[test]
@@ -1220,6 +1487,42 @@ mod tests {
 			.expect("it opens under the grant's key");
 		let said = serde_json::from_slice(&plain).expect("JSON");
 		(state, said)
+	}
+
+	#[test]
+	fn local_live_view_tracks_connected_work_without_a_push_grant_or_private_text() {
+		let mut app = phone();
+		let host = app.session.stage_host("me@devbox").unwrap();
+		app.session.set_host_state(host, HostState::Connected);
+		app.session.new_space_on(host, None);
+		let pane = app
+			.session
+			.panes
+			.iter()
+			.find(|p| host_of(p.id) == host)
+			.unwrap()
+			.id;
+		report(&mut app.session, pane, "state=working:app=omp");
+		app.push.active = Some(false);
+		live::local(&mut app);
+		let target = app.session.notice_id(pane).unwrap();
+		let current = |app: &Tern| {
+			let shown = app.system.shown_live_activities();
+			assert_eq!(shown.len(), 1);
+			serde_json::from_str::<serde_json::Value>(&shown[0].state).unwrap()
+		};
+		assert_eq!(current(&app), serde_json::json!({"target":target,"state":"working"}));
+		report(&mut app.session, pane, "state=blocked:kind=permission:app=omp:msg=QWxsb3cgZWRpdD8=");
+		live::local(&mut app);
+		assert_eq!(current(&app), serde_json::json!({"target":target,"state":"waiting"}));
+		app.push.active = Some(true);
+		live::local(&mut app);
+		assert!(app.system.shown_live_activities().is_empty());
+		app.push.active = Some(false);
+		live::local(&mut app);
+		app.session.set_host_state(host, HostState::Stalled);
+		live::local(&mut app);
+		assert!(app.system.shown_live_activities().is_empty());
 	}
 
 	#[test]
