@@ -27,6 +27,53 @@ just tern-harmonyos         # build target/harmonyos/Tern-unsigned.hap
 the app. The script checks the archive, both ARM64 libraries, and the
 bridge's OHOS imports against Rust exports.
 
+The home screen card shows task counts and the last update time. Tap a
+count to open the inbox, or use the shortcuts for a recent chat, a terminal,
+or pairing. The card stores no host names, pane IDs, or message text.
+
+## Phone interactions
+
+On launch, Tern restores the last remote pane. A notification targets its own
+pane instead. A missing target opens the session list. The location file stores
+numeric IDs and hashes of the host, window and workspace keys. Long-press the
+launcher icon to scan a pairing code or find an approval, terminal or agent.
+
+Share one picture from another app and choose a connected chat. Sending is
+still a separate action. Tern checks the format and limits the input to 16 MiB,
+16,384 pixels per side and 16,777,216 pixels in total. A pending private copy
+expires after ten minutes. The system Paste button grants access for one paste.
+
+For a floating preview **inside Tern**, choose **Watch in corner**. To test a
+system Float View, build with `TERN_OHOS_FLOAT_VIEW=1` only on an installation
+path that permits [FLOAT_VIEW](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/restricted-permissions/).
+The switch includes the menu entry, permission declaration and reason. Choose
+**Toggle Float View** in the foreground and grant permission on the device.
+The view shows the task state and timestamp. Tap to return or use the system
+close button to stop it. HDC rejected the declaration with the tested debug
+profile, so the ordinary debug HAP omits it.
+
+## Notification services
+
+Local alerts work while Tern is running with notification permission. The
+default build sends no device token to a gateway. These optional integrations
+require separate setup.
+
+- **Push Kit** requires a provisioned app and an operator of the existing push
+  service. Integrate [deliverHarmony](push-gateway.ts) after verifying the
+  grant and resolving the device. Supply an authorized server-side sender,
+  project and client IDs, the registered bundle and an approved category.
+  Keep provider credentials on that server. Compile with
+  `TERN_OHOS_PUSH_GATEWAY` set to the gateway's HTTPS origin without a trailing
+  slash and configure the same `push_gateway` in Tern. The client checks both
+  values before registering. The adapter alone does not run a service.
+- **Live View** requires an approved event type. Build with
+  `STENCIL_OHOS_LIVE_EVENT` set to that type. Ordinary notification handling
+  remains available without it.
+
+Run `bun test --isolate ./tools/harmonyos/*.test.ts` for the ArkTS service
+tests. They simulate the kit callbacks. Repeat permission, delivery and
+launcher tests on a device for every signing or provisioning change.
+
 ## Sign, install, and read logs
 
 For initial signing or installation, connect exactly one device and authorize
@@ -138,5 +185,9 @@ for which steps were tested together.
   restore, test against an unmodified Mac release on the same LAN. Use
   **Connect from mobile…** on the Mac and **Scan the code** on the phone.
   Check terminal input, chat approvals, and reconnects in a test session.
+- **Session and view changes.** Recheck [routing](../../app/tern/src/session/routes.rs)
+  against the daemon's pane list and screen pull protocol. A running pane
+  can keep reporting `screen_due` after its first frame. Match attachment
+  eligibility, AccessKit actions and keyboard resizing to their shared views.
 
 See [verification results and remaining checks](STATUS.md).

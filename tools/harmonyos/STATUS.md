@@ -1,11 +1,45 @@
 # HarmonyOS port verification
 
+## Phone experience update, 2026-12-26
+
+The following checks used a HarmonyOS 7 phone and an unmodified Mac Tern host.
+The previous port report below records the earlier ACP and network tests.
+
+| Stage | Evidence |
+| --- | --- |
+| Checks | macOS and OHOS library checks passed, including the packaged OHOS feature set. Rust still reports unused code. The framework boundary check found zero dependency violations. |
+| Host tests | Nextest passed 294 platform tests, 110 selected UI and terminal tests and 176 selected Tern tests. Bun passed 30 checked-in service tests with simulated kit callbacks. |
+| Rendering | Headless phone and tablet scenarios rendered 34 light and dark images. A simulated memory warning released two hidden views and a selected chat still accepted the picture. Tested the empty chooser separately. |
+| Build and link | The SDK cross-compiled both ARM64 libraries. All 31 bridge imports resolved to Rust exports. Both HAPs passed archive checks. The signed package passed SDK verification and retained the previous certificate chain and profile. |
+| Installation | An HDC replacement install with minimum 26.0.0 and target 26.0.1 preserved pairing and returned to the original shell. The package requests network access, network state and vibration. |
+| Device input | After a Mac-supplied echo prefix, typing digits and Return on the phone printed one result on the Mac. The prompt stayed above the keyboard. After selecting a test number, cancelling paste left the shell unchanged. Tapping the system Paste button inserted it once without submitting. |
+| Navigation | After a process stop, changing the Mac's active session did not change the phone's restored pane. Closing that pane while the app was stopped opened the list on restart. HDC launch parameters selected a regular shell and a command block, showed the inbox and returned to the list with no approvals. |
+| Watch in corner | While a second test session was in front, the preview reflected new output in the first. Tapping the preview returned to the first pane. |
+| Performance | In the final signed build, the first Vulkan present followed ability creation by 605 ms after an update. In a connected idle shell, 12 one-second top samples averaged 1.875% CPU after discarding the initial sample. A subsequent PSS reading was 398,387 KiB. These samples do not measure scrolling frame rate or energy use. |
+
+**Device limits.** The optional Float View variant built with a permission
+reason and usage scene. A signed test with that declaration failed at HDC
+installation with [9568289](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/bm-tool/)
+for `ohos.permission.FLOAT_VIEW`, before any runtime prompt. The installed
+build hides this action. A different distribution channel or approved
+profile still needs an end-to-end test. No Push Kit gateway or approved
+Live View event was available. External push delivery remains unverified.
+
+Device tests still needed include the actual launcher icon and home-screen
+card, receipt from the system share panel, notification delivery and tap,
+physical keyboard shortcuts, low-memory events, haptics and frame pacing.
+The scoped UI dump only exposed the XComponent container. Test spoken
+labels, editing and actions with the screen reader enabled. No device
+accessibility setting or home-screen layout was changed.
+
+## Earlier port baseline
+
 Base commit `fa1ef9ea7`. The ARM64 debug HAP ran on a HarmonyOS 7 phone with
 an unmodified Mac running Tern 1.0.2. The phone used Tern's native renderer,
 terminal and chat views. The shell and both ACP agents ran on the Mac in a
 disposable Git project. The first login needed the Mac's LAN address.
 
-## What ran
+### What ran
 
 | Stage | Result |
 | --- | --- |
@@ -47,7 +81,7 @@ byte-identical to their baseline.
 | After reconnect | The phone sent `cat hm`, Tab and Return. The shell completed the file name and printed `HM-5017` once. Both devices showed the same output. After stopping and relaunching Tern, selecting the test terminal and Antigravity showed the same histories. |
 | Signed update | Fresh signing credentials in each build initially changed the app identity. The host rejected the new device key. After pairing once under a stable signing configuration, two separately built HAPs had identical certificate chains and profiles. Installing the second kept the app identity and public key, logged in automatically and showed the existing conversations. |
 
-## Device measurements
+### Device measurements
 
 One ARM64 phone, API 26, Maleoon 935F. The build machine used DevEco Studio
 26.0.1.450 and Native SDK 26.0.1.130 on Apple Silicon. Startup spans the
@@ -89,13 +123,12 @@ data during the Wi-Fi test. A complete outage remains untested.
   Network callbacks recheck the current default route. A failed restore can
   retry on connectivity changes. A rejected credential does not auto-retry.
 
-## Checks still open
+## Other checks still open
 
 Use the [build instructions](README.md) and a disposable project for a live
 scan of the LAN helper, a complete network outage, IPv6-only operation, DNS
 and certificate failure cases. Other device checks include rotation,
-multi-touch, hardware keys, clipboard permissions, document and photo
-imports, tablet layout and notification delivery. Local notifications need
-a running app and permission. There is no background push service. File
-export, embedded web views, native sharing and haptics are unavailable.
+multi-touch, document and photo pickers, and tablet layout. Local
+notifications need a running app and permission. File export and
+embedded web views remain unavailable.
 The host checks did not cover Android, iOS or desktop Linux builds.
