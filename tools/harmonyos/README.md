@@ -44,6 +44,9 @@ can load its native libraries directly. For a smaller download, use
 `--release-compressed` with `build`, `sign` or `install`. The HAP goes into
 `target/harmonyos/release-compressed/`. [Huawei's storage guide](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-decrease-pakage-size/)
 explains why extracting the libraries at install time can use more space.
+In the [phone comparison](STATUS.md#release-package-size-2026-12-26),
+Settings reported 236 MB for the standard app and 307 MB for the compressed
+app, excluding user data.
 
 Both modes run Hvigor in release mode and optimize Rust for size with
 ThinLTO and packed relative relocations. They reuse the local signing

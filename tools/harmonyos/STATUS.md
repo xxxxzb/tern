@@ -20,9 +20,48 @@ profile, permissions, private gateway settings and all 31 bridge imports
 and exports matched the debug build.
 
 The release target passed `cargo check`. The default debug build and 535
-host tests passed. Neither release HAP has been installed on a phone yet.
-Pairing, input, session recovery, floating controls and notification delivery
-still need a device check. Installed storage and runtime speed are unmeasured.
+host tests passed.
+
+**On the phone.** We installed both builds from `4a1a264b9` over the existing
+app with `hdc install -r`. Each of five rounds used the standard build first
+and the compressed build second. Settings showed the following sizes in MB.
+Startup times are medians in milliseconds with the full range in parentheses.
+
+| Build | App | Total with data | System first frame | Tern first present |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 236 MB | 245–246 MB | 248 (224–284) | 407 (359–429) |
+| Compressed | 307 MB | 316–317 MB | 246 (234–267) | 417 (382–426) |
+
+We excluded one warm-up per build per round and measured three cold starts
+after it, giving 15 samples per build. We stopped only Tern, checked that
+its process had exited and kept the disk caches. The system column uses
+[`aa start -W`](https://developer.huawei.com/consumer/cn/doc/harmonyos-Guides/aa-tool/)
+`TotalTime` for cold starts. The Tern column measures from `Ability created`
+to `First frame presented` in the new process. These intervals overlap.
+Neither measures time to remote input.
+
+The standard build used 71 MB less app storage in every round. The faster
+build varied by round for both startup measures. Before the comparison,
+the first launch after updating from debug took 4,382 ms to present Tern's
+first frame in a different pane. We did not reproduce that delay.
+
+All 40 launches including warm-ups reached the foreground and established
+a new connection to the Mac without pairing again. Each group ended on the
+same test terminal with identical output.
+
+We restored the standard build and confirmed its signing identity and
+236 MB app size. The Mac received the edited terminal input once. In the
+command search field, Backspace changed `你好` to `你` after nine-key Pinyin
+input. A controlled shell task showed **运行中** in Float View, **等待输入**
+in the floating ball and **已完成** after expansion. Tapping the window
+returned to the pane.
+
+We swiped Tern out of recent apps and confirmed the phone process and Mac
+connection had gone away. A second test task finished on the Mac. The phone
+showed **本轮任务已完成** under **更多通知** while Tern was still closed.
+Tapping it started a new process, reconnected and displayed the test pane.
+This used Push Kit test delivery. We did not repeat these interaction checks
+on the compressed build.
 
 ## Phone input and connection recovery, 2026-12-26
 
