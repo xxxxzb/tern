@@ -64,6 +64,9 @@ if [[ $action != build && ! -f "$HOME/.ohos/tern/signing.json" ]]; then
 elif [[ $action == install ]]; then
     device
 fi
+if [[ ${TERN_OHOS_FLOAT_BALL:-0} == 1 ]]; then
+    export TERN_OHOS_FLOAT_VIEW=1
+fi
 cargo rustc "${rust[@]}" --crate-type cdylib -- -C link-arg=-Wl,-z,defs,-soname,libtern.so
 umask 077
 mkdir -p "$out"
@@ -81,6 +84,9 @@ if [[ ${TERN_OHOS_FLOAT_VIEW:-0} == 1 ]]; then
             reason: "$string:float_reason",
             usedScene: { abilities: [hap.module.mainElement], when: "inuse" }
         });
+        if (Bun.env.TERN_OHOS_FLOAT_BALL === "1") {
+            hap.module.requestPermissions.push({ name: "ohos.permission.USE_FLOAT_BALL" });
+        }
         await Bun.write(manifest, JSON.stringify(hap));
     ' "$app/entry/src/main/module.json5"
 fi

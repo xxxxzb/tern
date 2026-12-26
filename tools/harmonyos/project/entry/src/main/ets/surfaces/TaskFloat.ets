@@ -1,7 +1,28 @@
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
-import { floatView, window } from '@kit.ArkUI';
+import { floatingBall, floatView, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { TaskStatus, updated } from './status';
+
+export function taskLabel(status: string): Resource {
+  switch (status) {
+    case 'running': return $r('app.string.tasks_running');
+    case 'waiting': return $r('app.string.float_waiting');
+    case 'failed': return $r('app.string.float_failed_task');
+    case 'finished': return $r('app.string.tasks_finished');
+    case 'idle': return $r('app.string.float_idle');
+    default: return $r('app.string.float_unknown');
+  }
+}
+
+function ballParams(context: common.UIAbilityContext, current: string): floatingBall.FloatingBallParams {
+  const params: floatingBall.FloatingBallParams = { template: floatingBall.FloatingBallTemplate.NORMAL, title: 'Tern' };
+  try {
+    params.content = context.resourceManager.getStringSync(taskLabel(current).id);
+  } catch (error) {
+    hilog.warn(0, 'Tern', 'Task label unavailable (%{public}d)', error.code);
+  }
+  return params;
+}
 
 enum Phase {
   Idle,
@@ -13,6 +34,10 @@ enum Phase {
 export class TaskFloat {
   private front?: window.Window;
   private controller?: floatView.FloatViewController;
+  private ball?: floatingBall.FloatingBallController;
+  private collapsed: boolean = false;
+  private current: string = 'unknown';
+  private ballContext?: common.UIAbilityContext;
   private storage?: LocalStorage;
   private phase: Phase = Phase.Idle;
   private generation: number = 0;
@@ -25,6 +50,44 @@ export class TaskFloat {
   update(status: TaskStatus): void {
     this.storage?.setOrCreate('status', status.current);
     this.storage?.setOrCreate('updated', updated(status.changedAt));
+    if (this.current !== status.current) {
+      this.current = status.current;
+      this.refreshBall();
+    }
+  }
+
+  private async refreshBall(): Promise<void> {
+    if (!this.ball || !this.collapsed || !this.ballContext) {
+      return;
+    }
+    try {
+      await this.ball.updateFloatingBall(ballParams(this.ballContext, this.current));
+    } catch (error) {
+      hilog.warn(0, 'Tern', 'Cannot update floating ball (%{public}d)', error.code);
+    }
+  }
+
+  private async bindBall(context: common.UIAbilityContext, controller: floatView.FloatViewController): Promise<void> {
+    try {
+      const manager = abilityAccessCtrl.createAtManager();
+      if (manager.checkAccessTokenSync(context.applicationInfo.accessTokenId, 'ohos.permission.USE_FLOAT_BALL') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED || !floatingBall.isFloatingBallEnabled()) {
+        return;
+      }
+      const ball = await floatingBall.create({ context });
+      if (this.controller !== controller || !this.front) {
+        return;
+      }
+      await floatView.bind(controller, ball, ballParams(context, this.current));
+      if (this.controller !== controller) {
+        await floatView.unbind(controller, ball);
+        return;
+      }
+      this.ball = ball;
+      this.ballContext = context;
+    } catch (error) {
+      hilog.warn(0, 'Tern', 'Floating ball unavailable (%{public}d)', error.code);
+    }
   }
 
   private notice(message: Resource): void {
@@ -37,6 +100,14 @@ export class TaskFloat {
 
   private release(controller: floatView.FloatViewController): void {
     if (controller === this.controller) {
+      if (this.ball) {
+        floatView.unbind(controller, this.ball).catch(() => {
+          hilog.warn(0, 'Tern', 'Cannot detach floating ball');
+        });
+      }
+      this.collapsed = false;
+      this.ball = undefined;
+      this.ballContext = undefined;
       this.controller = undefined;
       this.storage = undefined;
       this.phase = Phase.Idle;
@@ -105,6 +176,10 @@ export class TaskFloat {
         if (this.controller !== controller) {
           return;
         }
+        this.collapsed = info.state === floatView.FloatViewState.IN_FLOATING_BALL;
+        if (this.collapsed) {
+          this.refreshBall();
+        }
         if (info.state === floatView.FloatViewState.STARTED && this.phase === Phase.Opening) {
           this.phase = Phase.Running;
         }
@@ -123,6 +198,9 @@ export class TaskFloat {
       });
       this.update(status);
       await controller.setUIContext('pages/FloatTask', this.storage);
+      if (this.generation === generation && this.controller === controller) {
+        await this.bindBall(context, controller);
+      }
       if (this.generation !== generation || this.controller !== controller) {
         this.release(controller);
         return;
