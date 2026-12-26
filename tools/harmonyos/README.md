@@ -87,6 +87,29 @@ Mac changes addresses and the saved routes fail, generate a new code.
 The phone still needs a route to the Mac. See the [device results](STATUS.md)
 for which steps were tested together.
 
+## Follow a frame and a login
+
+1. [EntryAbility](project/entry/src/main/ets/entryability/EntryAbility.ets)
+   passes sandbox paths and a system-service callback through `libentry.so`.
+   [The Rust entry point](../../app/tern/src/lib.rs) restricts the config
+   directory and starts the shared `view::app::main` once per process.
+2. [Index](project/entry/src/main/ets/pages/Index.ets) mounts a surface
+   XComponent. [Its C callbacks](project/entry/src/main/cpp/entry.c) forward
+   the native window, size changes, touches and keys to the
+   [platform event loop](../../lib/platform/src/ohos/mod.rs). The loop owns
+   a reference to the window until the rendering surface detaches.
+3. [Native VSync](../../lib/platform/src/ohos/vsync.rs) schedules frames.
+   The window driver presents the shared UI through Vulkan. The
+   [input method](../../lib/platform/src/ohos/ime.rs) forwards composition,
+   commits and deletions. ArkTS reports the keyboard inset, so Tern can
+   resize the terminal and chat area once.
+4. ScanKit and incoming pairing links both reach the
+   [host confirmation view](../../app/tern/src/view/scan.rs).
+   The [session manager](../../app/tern/src/session/hosts.rs) handles pairing
+   and restore. The Mac authorizes the device and runs the shell and ACP agents.
+   The phone uses the remote session stream to render the terminal, tool
+   calls and diffs and send input and approval decisions back to the Mac.
+
 ## Merge upstream changes
 
 - **Target selection.** Rust reports both `target_os = "linux"` and
@@ -94,6 +117,13 @@ for which steps were tested together.
   for desktop Linux code. In Cargo manifests, use
   `cfg(all(target_os = "linux", not(target_env = "ohos")))` for its dependencies.
   After a toolchain update, add the OHOS target again for the new nightly.
+- **Native dependencies.** Inspect the packaged graph with
+  `cargo tree --locked -p tern --no-default-features --target aarch64-unknown-linux-ohos -e normal,build`.
+  Desktop Linux initially pulled in Wayland, X11 and D-Bus. The mobile graph
+  excludes those and still builds native code for ring, SQLite, Zstandard
+  and Luau. Keep the SDK compiler wrappers in [env.sh](env.sh). Luau's
+  Linux default requested `-lstdc++`, which the SDK linker could not find.
+  The OHOS build uses the SDK's shared libc++.
 - **Window and input.** ArkTS owns `EntryAbility` and the `XComponent`.
   [`tern_ohos_init`](../../app/tern/src/lib.rs) starts the shared `view::app::main`.
   Keep [tern.h](project/entry/src/main/cpp/tern.h) in sync with the
