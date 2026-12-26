@@ -54,14 +54,15 @@ path that permits [FLOAT_VIEW](https://developer.huawei.com/consumer/cn/doc/harm
 The switch includes the menu entry, permission declaration and reason. Choose
 **Toggle Float View** in the foreground and grant permission on the device.
 The view shows the task state and timestamp. Tap to return or use the system
-close button to stop it. HDC rejected the declaration with the tested debug
-profile, so the ordinary debug HAP omits it.
+close button to stop it. The ordinary debug HAP omits this permission.
 
 If the profile also permits `ohos.permission.USE_FLOAT_BALL`, run
 `TERN_OHOS_FLOAT_BALL=1 just tern-harmonyos build`. This enables Float
 View too. Minimizing the view shows a [floating ball](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-floatingball/)
 with Tern's name and task state. The window can still open on its own
-if the device lacks ball support or the permission check fails.
+if the device lacks ball support or the permission check fails. Turn on
+**Settings › Agents › Notifications › Floating ball** before opening the
+window. The change applies the next time the window opens.
 
 ## Notification services
 
@@ -70,21 +71,76 @@ Tern skips denied alerts and drops queued alerts when a newer update or
 cancellation supersedes them. The default build sends no device token to
 a gateway. These optional integrations require separate setup.
 
-- **Push Kit** requires a provisioned app and an operator of the existing push
-  service. Integrate [deliverHarmony](push-gateway.ts) after verifying the
-  grant and resolving the device. Supply an authorized server-side sender,
-  project and client IDs, the registered bundle and an approved category.
-  Keep provider credentials on that server. Compile with
+- **Push Kit** requires a provisioned app and a reachable gateway. For an
+  existing HTTPS service, compile with
   `TERN_OHOS_PUSH_GATEWAY` set to the gateway's HTTPS origin without a trailing
   slash and configure the same `push_gateway` in Tern. The client checks both
-  values before registering. The adapter alone does not run a service.
-- **Live View** requires an approved event type. Build with
-  `STENCIL_OHOS_LIVE_EVENT` set to that type. Ordinary notification handling
-  remains available without it.
+  values before registering. The private gateway below needs no public DNS.
+- **Live View** requires approval for the AI task progress scenario and a
+  registered test device during debugging. Only then build with
+  `STENCIL_OHOS_LIVE_EVENT=PROGRESS`. Tern waits for a task started from the
+  foreground to begin work. It closes the view on completion, disconnect
+  or return to Tern.
 
 Run `bun test --isolate ./tools/harmonyos/*.test.ts` for the ArkTS service
 tests. They simulate the kit callbacks. Repeat permission, delivery and
 launcher tests on a device for every signing or provisioning change.
+
+### Private Push Kit gateway on the Mac
+
+1. [Enable Push Kit](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/push-config-setting)
+   for the registered HarmonyOS app. Obtain a new debug profile linked to
+   that app. In DevEco Studio's project signing settings select automatic
+   signing and **Associate registered application** (关联已注册应用).
+   Confirm that the profile contains `com.huawei.service.push.base_service`
+   and the registered app identifier. Request both floating permissions
+   in the same project for the combined HAP. A temporary profile can expire
+   during review. Renew it after approval and verify the replacement.
+   Grant notification permission on the phone.
+2. Connect the Mac and a native HarmonyOS VPN client to the same tailnet.
+   Run `just tern-harmonyos push-setup` on the Mac. It creates a private
+   certificate for the Mac's Tailscale IPv4 address. Only this Tern build
+   trusts its CA. No system trust settings change. The CA key is discarded.
+3. In `~/.ohos/tern/push` (0700), save the Huawei project service account
+   as `service-account.json` and write `config.json` as shown below.
+   Set both files to 0600. Use the app's OAuth client ID, the Mac and phone
+   addresses from Tailscale and the applicable notification category.
+   Keep test messages enabled during development.
+
+```json
+{
+  "privateTailnet": true,
+  "origin": "https://<Mac Tailscale IPv4>:8443",
+  "deviceIp": "<phone Tailscale IPv4>",
+  "clientId": "<app client ID>",
+  "category": "WORK",
+  "testMessage": true
+}
+```
+
+4. Run `just tern-harmonyos push` in the foreground or
+   `just tern-harmonyos push-start` for a macOS login agent. The agent runs
+   a private copy of the gateway. In the absence of an HTTPS proxy environment
+   variable, the gateway reads the Mac's active loopback HTTPS proxy at
+   startup for requests to Huawei. Repeat `push-start` after changes.
+   `just tern-harmonyos push-stop` unloads it and preserves registration data.
+   The Mac must be awake and online to forward events after Tern exits on
+   the phone.
+5. Run `TERN_OHOS_PRIVATE_PUSH=1 TERN_OHOS_FLOAT_BALL=1 just tern-harmonyos install`
+   for the combined build. Omit the ball switch for a profile without both
+   floating permissions. On the phone, enable Push Kit and the desired
+   alerts in **Settings › Agents › Notifications**. The client waits for
+   acknowledgment from the pinned Mac host.
+
+The [gateway](push.ts) accepts device operations only from the configured
+phone over TLS. The Mac daemon sends authorized notices to loopback port
+18741. The gateway checks grants and sends generic status and a routing ID
+to Huawei. Terminal content stays out of the notification. Keep credentials,
+SQLite data, private certificates and the personalized HAP out of Git.
+Before the one-year server certificate expires or if the Mac IP changes,
+stop the service, move the three certificate files (`ca.crt`, `server.crt`,
+`server.key`) to a private backup, repeat setup and rebuild the phone app.
+Update the configuration if either peer changes address.
 
 ## Sign, install, and read logs
 
@@ -93,7 +149,8 @@ USB debugging on it. For initial signing, put `devecocli` on your `PATH` and
 run `devecocli auth login`. Once the signing profile is saved locally, the
 `sign` command can build and verify an update with the phone disconnected.
 Both commands rebuild the app, sign it, verify the signature, and write
-`target/harmonyos/Tern-signed.hap`. Choose one.
+`target/harmonyos/Tern-signed.hap`. Float and ball variants use the suffix
+`-float` or `-ball` before `-signed` and a matching signing configuration.
 
 - `just tern-harmonyos sign` stops after writing the signed HAP.
 - `just tern-harmonyos install` also installs or updates `io.github.xxxxzb.tern`
@@ -106,12 +163,36 @@ file and the referenced files in `~/.ohos/config/` private. Later builds
 apply the same identity to a fresh copy of the project. Verification extracts
 the certificate chain and profile in the staging directory, removed on exit.
 
+For a linked DevEco Studio 26 profile, open a private copy of the matching
+HarmonyOS project with the required permissions and select the registered
+app. Keep the project's `.sign` directory outside the checkout. To import
+its default signing configuration for the combined build, run the following
+from that project. Back up existing signing settings first. The command
+refuses to overwrite them.
+
+```sh
+umask 077
+mkdir -p "$HOME/.ohos/tern"
+bun -e '
+  const project = Bun.JSON5.parse(await Bun.file(".sign/sign-config.json5").text());
+  const signing = project.signingConfigs.find(s => s.name === "default");
+  if (!signing?.material?.profile) throw Error("Missing default signing profile");
+  require("node:fs").writeFileSync(process.env.HOME + "/.ohos/tern/signing-ball.json",
+    JSON.stringify(signing), { flag: "wx", mode: 0o600 });
+'
+```
+
 Changing the debug signing identity can prevent the app from reading the
 device key saved by the previous build. If a certificate expires or the
 profile does not include your phone, back up the local settings and signing
 material before renewing them. Moving `signing.json` aside makes the next
 signed build request a new configuration. You may need to pair again and
 remove the old device authorization on the Mac.
+
+HDC can refuse replacement with `9568332` when the registered application
+identifier differs from an earlier automatic signing profile. Keep a backup
+of the previous HAP and signing material. Removing the app clears local
+pairings and settings. Obtain the device owner's approval before doing so.
 
 Run `just tern-harmonyos logs` to follow the `Tern`, `Picker`, and
 `Notifications` tags in HiLog. `First frame presented` marks the first

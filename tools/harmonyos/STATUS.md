@@ -17,14 +17,33 @@ app from features that require a different profile or an external service.
 | Launcher and task card | Four launcher shortcuts open approvals, a terminal, an agent or pairing. The card offers pairing before setup and approvals afterwards. Refresh drops cached counts after 30 minutes. Reconnecting panes wait for fresh data. | Checked shortcut targets in the HAP, card expiry and routing on the host, and card layouts in DevEco Previewer. No home screen changes were made. |
 | Local notifications | Groups alerts by session. Updates and cancellations invalidate pending alerts. Denied notifications stay silent. | Simulated denial, replacement, cancellation and tap targets. Delivery in the system notification panel remains unverified. |
 
-**Optional integrations.** [Build switches and prerequisites](README.md#phone-interactions)
-cover Float View and the floating ball. The optional HAP declares both
-permissions. Simulated callbacks covered minimizing, updating, closing and
-falling back to the window alone. The current debug profile cannot install
-the Float View variant. **Watch in corner** works inside Tern.
-[Push Kit and Live View](README.md#notification-services) passed simulated
-callbacks only. Delivery after the process exits needs an operator's
-gateway and Push Kit setup. Live View needs an approved event type.
+**Float View and floating ball.** The phone granted Float View access
+after a replacement install with both ACLs. Minimizing showed the system
+ball. Tapping the ball expanded the window. A disposable shell sent test
+states over OSC 7501. The phone displayed running, waiting for input and
+finished, and showed a local notification banner. These checks used
+controlled terminal events. **Watch in corner** is a separate in-app view.
+
+**Push Kit and Live View.** A CLI profile without a registered application
+link returned Push Kit error `1000900010`. DevEco then issued a temporary
+profile with both floating ACLs, the registered app identifier and Push Kit
+base service. The [private gateway](README.md#private-push-kit-gateway-on-the-mac)
+ran on the Mac. Its phone endpoint rejected requests from a different
+source and its loopback endpoint rejected device registration. The signed
+HAP passed SDK verification. HDC rejected an update from the unlinked
+installation with `9568332` (inconsistent signature). The old installation
+remained paired. Token registration, delivery after exit, opening an
+actual pushed notification and the latest Float View return action
+remain unverified on this phone.
+
+The Live View debugging application is under review. Tests used simulated
+kit callbacks. The phone build leaves the event type unset pending approval.
+
+**Combined build checks.** macOS and packaged OHOS library checks passed.
+Nextest passed 138 selected Tern tests including private grant renewal,
+click routing after relaunch and Live View lifecycle. Bun passed 84
+tests across 11 files. The framework boundary check found zero violations.
+The isolated host check passed with Tern 1.0.2.
 
 **Card preview.** DevEco Previewer rendered the widget bytecode and
 resources from the signed HAP in light and dark modes. Both initial frames
@@ -42,7 +61,7 @@ previous light and dark screenshots byte for byte. The framework boundary
 check found no dependency violations. The build still reports unused code
 and a macOS linker warning about the size of `__eh_frame`.
 
-**Packages.** The unsigned and signed ARM64 HAPs passed archive checks.
+**Earlier default packages.** The unsigned and signed ARM64 HAPs passed archive checks.
 All 31 imports from the bridge resolved to Rust exports. The SDK verified
 the signature. Both packages contained byte-identical Rust libraries
 and widget bytecode. The certificate chain and profile matched the
@@ -65,9 +84,12 @@ Mac's saved Tailscale address on UDP port 8376. Neither peer byte counter
 grew during the login attempts or terminal exchange. The Mac saw no
 Tern login from that peer.
 
-Repeat the [5G check](README.md#test-tern-over-tailscale-and-5g) with a
-VPN that routes native HarmonyOS apps into the same tailnet. Keep the
-existing pairing if it still lists the Mac's current Tailscale address.
+**Native VPN passed.** With MeshArc 2.2.1 connected and Wi-Fi off, the
+[5G check](README.md#test-tern-over-tailscale-and-5g) confirmed NR, a fresh
+Mac login from the phone's tailnet address and increased bytes in both
+directions. A new line sent from the Mac appeared on the phone. Input
+from the phone produced exactly one matching result on the Mac. The
+network check passed again after a debug signing change.
 
 ## Phone experience update, 2026-12-26
 
@@ -86,13 +108,11 @@ The previous port report below records the earlier ACP and network tests.
 | Watch in corner | While a second test session was in front, the preview reflected new output in the first. Tapping the preview returned to the first pane. |
 | Performance | In the final signed build, the first Vulkan present followed ability creation by 605 ms after an update. In a connected idle shell, 12 one-second top samples averaged 1.875% CPU after discarding the initial sample. A subsequent PSS reading was 398,387 KiB. These samples do not measure scrolling frame rate or energy use. |
 
-**Device limits.** The optional Float View variant built with a permission
+**Before the ACL update.** The optional Float View variant built with a permission
 reason and usage scene. A signed test with that declaration failed at HDC
 installation with [9568289](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/bm-tool/)
-for `ohos.permission.FLOAT_VIEW`, before any runtime prompt. The installed
-build hides this action. A different distribution channel or approved
-profile still needs an end-to-end test. No Push Kit gateway or approved
-Live View event was available. External push delivery remains unverified.
+for `ohos.permission.FLOAT_VIEW`, before any runtime prompt. The later
+profile and device results are recorded above.
 
 Device tests still needed include the actual launcher icon and home-screen
 card, receipt from the system share panel, notification delivery and tap,
