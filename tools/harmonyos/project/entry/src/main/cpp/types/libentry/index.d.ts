@@ -7,7 +7,6 @@ export function stop(): void;
 export function answer(id: string, index: number): void;
 export function picked(id: string, names: string[], fds: number[]): void;
 export function clicked(id: string): void;
-export function camera(id: string, granted: boolean): void;
 export function networkChanged(available: boolean): void;
 export function edit(id: string, index: number): void;
 export function locale(language: string, clock24: boolean): void;

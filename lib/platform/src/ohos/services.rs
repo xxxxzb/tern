@@ -7,16 +7,11 @@ use crate::{DialogId, DialogResult, Event, HostError};
 
 type Dispatch = extern "C" fn(*const c_char, *const *const c_char, usize) -> bool;
 
-#[cfg(feature = "camera")]
-type Permission = Box<dyn FnOnce(bool) + Send>;
-
 enum Pending {
 	Pick,
 	Reading,
 	Message(usize),
 	Edit,
-	#[cfg(feature = "camera")]
-	Camera(Vec<Permission>),
 }
 
 impl Pending {
@@ -25,12 +20,6 @@ impl Pending {
 			Self::Pick | Self::Reading => picker::answer(id, Vec::new()),
 			Self::Message(_) => send_event(Event::Dialog { id, result: DialogResult::Unshown }),
 			Self::Edit => post(Message::Edit(id, -1)),
-			#[cfg(feature = "camera")]
-			Self::Camera(callbacks) => {
-				for done in callbacks {
-					done(false);
-				}
-			},
 		}
 	}
 }
@@ -172,39 +161,6 @@ extern "C" fn stencil_ohos_edit(id: u64, index: i32) {
 		.is_some()
 	{
 		post(Message::Edit(id, index));
-	}
-}
-
-#[cfg(feature = "camera")]
-pub(super) fn ask_camera(reply: Permission) {
-	let mut services = SERVICES.lock();
-	if let Some((_, Pending::Camera(callbacks))) = services
-		.pending
-		.iter_mut()
-		.find(|(_, p)| matches!(p, Pending::Camera(_)))
-	{
-		callbacks.push(reply);
-		return;
-	}
-	let id = DialogId::next();
-	if services.send("camera", &[&id.0.to_string()]).is_ok() {
-		services.pending.push((id, Pending::Camera(vec![reply])));
-	} else {
-		drop(services);
-		reply(false);
-	}
-}
-
-#[cfg(feature = "camera")]
-#[unsafe(no_mangle)]
-extern "C" fn stencil_ohos_camera_reply(id: u64, granted: bool) {
-	let pending = SERVICES
-		.lock()
-		.take(DialogId(id), |p| matches!(p, Pending::Camera(_)));
-	if let Some(Pending::Camera(callbacks)) = pending {
-		for done in callbacks {
-			done(granted);
-		}
 	}
 }
 

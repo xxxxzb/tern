@@ -662,7 +662,7 @@ pub fn mount(app: &mut Tern) {
 	);
 	ui.attach_component_sheets(edge, "tn-phone", &[PHONE]);
 	let panel = app.regions.panel;
-	let step = if stencil_platform::camera::SUPPORTED {
+	let step = if stencil_platform::camera::CAN_SCAN {
 		tr!("phone.shell.scan_the_code_it_shows_that_s_it")
 	} else {
 		tr!("phone.shell.point_this_device_s_camera_at_the_code")
@@ -711,7 +711,7 @@ pub fn mount(app: &mut Tern) {
 			</div>
 		</section>
 	);
-	ui.set_attr(scan, "hidden", !stencil_platform::camera::SUPPORTED);
+	ui.set_attr(scan, "hidden", !stencil_platform::camera::CAN_SCAN);
 	ui.attach_component_sheets(hello, "tn-hello", &[PHONE, super::attention::ATTENTION]);
 	let (wait, _) = super::link::mount_cold(app, hello, hello_card);
 	app.ui.set_attr(wait, "id", "tn-hello-wait");

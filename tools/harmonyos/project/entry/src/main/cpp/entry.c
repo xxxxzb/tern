@@ -219,7 +219,6 @@ static napi_value register_entry(napi_env env, napi_value exports) {
         { .utf8name = "edit", .method = answered, .data = &edit },
         { .utf8name = "init", .method = init },
         { .utf8name = "stop", .method = unbind_services },
-        { .utf8name = "camera", .method = camera_answered },
         { .utf8name = "networkChanged", .method = network_changed },
         { .utf8name = "openUrl", .method = open_url },
         { .utf8name = "clicked", .method = clicked },

@@ -97,11 +97,19 @@ impl Proxy {
 	}
 }
 
+/// Open the system QR scanner. Accepted links return through
+/// [`Event::OpenUrl`].
+///
+/// # Errors
+/// Returns an error if the ability cannot accept requests.
+#[cfg(feature = "camera")]
+pub fn scan_qr() -> Result<(), crate::HostError> {
+	services::request("scan", &[])
+}
+
 /// Starts the application once, independently of the ability lifetime.
 pub fn start(main: fn()) {
 	START.call_once(|| {
-		#[cfg(feature = "camera")]
-		crate::camera::set_permission_requester(services::ask_camera);
 		if let Err(error) = Builder::new("stencil-ui", Qos::Interactive)
 			.stack_size(8 * 1024 * 1024)
 			.spawn(move || {
@@ -314,8 +322,6 @@ pub fn run(_options: WindowOptions, mut app: impl App) -> ! {
 				if std::mem::replace(&mut host.active, active) == active {
 					continue;
 				}
-				#[cfg(feature = "camera")]
-				crate::camera::lifecycle(active);
 				host.ime.set_focused(active && host.window.is_some());
 				if !active {
 					host.selection = None;

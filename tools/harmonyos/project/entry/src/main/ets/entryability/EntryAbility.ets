@@ -3,6 +3,7 @@ import { promptAction, window } from '@kit.ArkUI';
 import { i18n } from '@kit.LocalizationKit';
 import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { notification, notificationClick } from '../notifications';
 import { pick } from '../picker';
 import tern from 'libentry.so';
@@ -10,6 +11,42 @@ import tern from 'libentry.so';
 export default class EntryAbility extends UIAbility {
   private main?: window.Window;
   private startupFailed: boolean = false;
+  private scanning: boolean = false;
+
+  private openPairingLink(uri: string): boolean {
+    if (uri.length > 1024 || !uri.startsWith('tern://pair?') || uri.includes('\0')) {
+      return false;
+    }
+    tern.openUrl(uri);
+    return true;
+  }
+
+  private async scan(): Promise<void> {
+    if (this.scanning || !this.main) {
+      return;
+    }
+    const main = this.main;
+    this.scanning = true;
+    try {
+      const result = await scanBarcode.startScanForResult(this.context, {
+        scanTypes: [scanCore.ScanType.QR_CODE], enableAlbum: true
+      });
+      if (main === this.main && !this.openPairingLink(result.originalValue.trim())) {
+        main.getUIContext().getPromptAction().showToast({ message: $r('app.string.invalid_code') });
+      }
+    } catch (error) {
+      if (error.code !== 1000500002 && main === this.main) {
+        hilog.warn(0, 'Tern', 'QR scan failed (%{public}d)', error.code);
+        try {
+          main.getUIContext().getPromptAction().showToast({ message: $r('app.string.scan_failed') });
+        } catch (toastError) {
+          hilog.warn(0, 'Tern', 'Cannot show scan error (%{public}d)', toastError.code);
+        }
+      }
+    } finally {
+      this.scanning = false;
+    }
+  }
 
   private async reportFailure(): Promise<void> {
     if (!this.main || !this.startupFailed) {
@@ -75,10 +112,8 @@ export default class EntryAbility extends UIAbility {
 
   private async service(op: string, args: string[]): Promise<void> {
     try {
-      if (op === 'camera') {
-        const result = await abilityAccessCtrl.createAtManager()
-          .requestPermissionsFromUser(this.context, ['ohos.permission.CAMERA']);
-        tern.camera(args[0], result.authResults[0] === 0);
+      if (op === 'scan') {
+        await this.scan();
       } else if (op === 'pick') {
         await pick(this.context, args);
       } else if (op.startsWith('notify')) {
@@ -126,9 +161,7 @@ export default class EntryAbility extends UIAbility {
       }
     } catch (error) {
       hilog.warn(0, 'Tern', '%{public}s failed (%{public}d)', op, error.code);
-      if (op === 'camera') {
-        tern.camera(args[0], false);
-      } else if (op === 'pick') {
+      if (op === 'pick') {
         tern.picked(args[0], [], []);
       } else if (op === 'edit') {
         tern.edit(args[0], -1);
@@ -158,8 +191,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, launch: AbilityConstant.LaunchParam): void {
-    if (want.uri?.startsWith('tern://pair?') && want.uri.length <= 1024) {
-      tern.openUrl(want.uri);
+    if (want.uri && this.openPairingLink(want.uri)) {
       return;
     }
     const id = notificationClick(want, launch);

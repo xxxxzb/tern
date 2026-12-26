@@ -15,7 +15,6 @@ void stencil_ohos_open_url(const char *url);
 void stencil_ohos_clicked(const char *id);
 bool stencil_ohos_pending(uint64_t id);
 void stencil_ohos_cancel(uint64_t id);
-void stencil_ohos_camera_reply(uint64_t id, bool granted);
 void tern_ohos_network_changed(bool available);
 void stencil_ohos_edit(uint64_t id, int32_t index);
 void stencil_ohos_answer(uint64_t id, int32_t index);

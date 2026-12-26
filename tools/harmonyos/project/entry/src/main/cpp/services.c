@@ -39,7 +39,7 @@ static bool dispatch(const char *op, const char *const *args, size_t count) {
         return false;
     }
     if (count && (!strcmp(op, "pick") || !strcmp(op, "edit") ||
-                  !strcmp(op, "message") || !strcmp(op, "camera"))) {
+                  !strcmp(op, "message"))) {
         request->id = strtoull(args[0], NULL, 10);
     }
     for (size_t i = 0; i < count; ++i) {
@@ -157,19 +157,6 @@ static bool read_id(napi_env env, napi_value arg, uint64_t *id) {
     errno = 0;
     *id = strtoull(text, &end, 10);
     return errno != ERANGE && end == text + size;
-}
-
-napi_value camera_answered(napi_env env, napi_callback_info info) {
-    napi_value args[2];
-    size_t count = 2;
-    uint64_t id;
-    bool granted = false;
-    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) == napi_ok && count >= 1 &&
-        read_id(env, args[0], &id)) {
-        bool valid = count == 2 && napi_get_value_bool(env, args[1], &granted) == napi_ok;
-        stencil_ohos_camera_reply(id, valid && granted);
-    }
-    return NULL;
 }
 
 napi_value answered(napi_env env, napi_callback_info info) {

@@ -2,7 +2,8 @@
   "string": [
     { "name": "startup_failed", "value": "Tern 启动失败，请关闭应用后重试。" },
     { "name": "close", "value": "关闭" },
-    { "name": "camera", "value": "扫描电脑上的配对二维码。" },
+    { "name": "invalid_code", "value": "请扫描电脑上 Tern 显示的配对二维码。" },
+    { "name": "scan_failed", "value": "扫码失败，请重试或通过地址添加主机。" },
     { "name": "paste", "value": "将文字粘贴到终端或聊天中。" }
   ]
 }

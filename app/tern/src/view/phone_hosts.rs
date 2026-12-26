@@ -161,7 +161,7 @@ fn render(ui: &mut Document, root: NodeId, list: &Listing) {
 				</div>
 				<h3 class="ps-section">{tr!("phone.hosts.add")}</h3>
 				<div class="ps-group hp-group" role="group" aria-label={tr!("phone.hosts.add")}>
-					<button class="ps-row hp-add tp-press" type="button" hidden={!stencil_platform::camera::SUPPORTED}
+					<button class="ps-row hp-add tp-press" type="button" hidden={!stencil_platform::camera::CAN_SCAN}
 						on:click={|doc, _| crate::view::defer(doc, |app| {
 							close(app);
 							#[cfg(native)]

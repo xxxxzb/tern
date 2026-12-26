@@ -7,14 +7,17 @@
 //! decode) and premultiplied RGBA (to show) when asked. Frames the sink is
 //! too slow for are skipped, never queued. Dropping the [`Camera`] stops it.
 //!
-//! Android, iOS and `HarmonyOS` ask the user first
+//! Android (`camera2`) and iOS (`AVFoundation`) ask the user first
 //! ([`access`], [`request_access`]). Elsewhere [`SUPPORTED`] is false and
 //! [`open`] fails with [`CameraError::Unsupported`].
 
 use std::fmt;
 
 /// Whether this target has a camera [`open`] can start.
-pub const SUPPORTED: bool = cfg!(not(hosts));
+pub const SUPPORTED: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
+/// A platform may offer a system QR scanner without exposing camera frames.
+pub const CAN_SCAN: bool = SUPPORTED || cfg!(target_env = "ohos");
 
 /// The frames [`open`] hands over: which part of the picture, how large and
 /// in which pixel formats. Read once, when the camera opens.
@@ -132,11 +135,6 @@ pub fn access() -> bool {
 	imp::access()
 }
 
-#[cfg(target_env = "ohos")]
-pub use imp::set_permission_requester;
-#[cfg(target_env = "ohos")]
-pub(crate) use stream::lifecycle;
-
 /// Asks the user to let the app use the camera; `done` hears the answer on
 /// some thread. Answers at once when the app already may, or the system
 /// will not ask again.
@@ -146,7 +144,10 @@ pub fn request_access(done: impl FnOnce(bool) + Send + 'static) {
 
 /// A YUV 4:2:0 picture's planes, as cameras hand them over: chroma at half
 /// the resolution in both directions, interleaved or not (`uv_pixel`).
-#[cfg_attr(hosts, allow(dead_code, reason = "only mobile cameras convert; tested everywhere"))]
+#[cfg_attr(
+	any(hosts, target_env = "ohos"),
+	allow(dead_code, reason = "only mobile cameras convert; tested everywhere")
+)]
 pub(crate) struct Planes<'a> {
 	/// The picture's width, in pixels.
 	pub width:    u32,
@@ -170,7 +171,10 @@ pub(crate) struct Planes<'a> {
 /// others count as 0), cropped and scaled as `config` asks (the longest side
 /// at most [`CameraConfig::max_side`]). Full-range BT.601, as camera YUV is;
 /// bytes missing from a plane read as black luma and neutral chroma.
-#[cfg_attr(hosts, allow(dead_code, reason = "only mobile cameras convert; tested everywhere"))]
+#[cfg_attr(
+	any(hosts, target_env = "ohos"),
+	allow(dead_code, reason = "only mobile cameras convert; tested everywhere")
+)]
 pub(crate) fn frame(planes: &Planes<'_>, rotation: u32, config: CameraConfig) -> Frame {
 	let (width, height) = (planes.width as usize, planes.height as usize);
 	// The crop, in the sensor's orientation.
@@ -238,17 +242,7 @@ use crate::android::camera as imp;
 #[cfg(target_os = "ios")]
 use crate::ios::camera as imp;
 
-#[cfg(target_env = "ohos")]
-#[path = "ohos/camera.rs"]
-mod imp;
-#[cfg(any(target_env = "ohos", all(test, native)))]
-#[path = "ohos/camera/stream.rs"]
-mod stream;
-#[cfg(any(test, target_env = "ohos"))]
-#[path = "ohos/camera/yuv.rs"]
-mod yuv;
-
-#[cfg(hosts)]
+#[cfg(any(hosts, target_env = "ohos"))]
 mod imp {
 	use super::{CameraConfig, CameraError, Frame};
 

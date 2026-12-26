@@ -47,6 +47,20 @@ Run `just tern-harmonyos logs` to follow the `Tern`, `Picker`, and
 successful Vulkan queue present. `Native startup failed` means the app reported an
 error before it entered the event loop.
 
+## Connect to an official Mac host
+
+1. Put the Mac and phone on the same LAN. In Mac Tern 1.0.2, press
+   **Control–Command–H** to open the host switcher. Leave the search empty.
+   Choose **Connect from mobile…** (从移动设备连接…) below **Add remote host…**.
+   The Tern menu bar icon also offers this command.
+2. Choose **Scan the code** (扫描二维码) on the phone. HarmonyOS opens the
+   system scanner. It returns a pairing link to Tern for validation.
+3. Check the computer, account and host key before confirming. If the code
+   expired, request a new one on the Mac. Never share the link or QR code.
+
+Tern uses the existing remote service and discovery paths. A shared Wi-Fi
+network alone does not prove that QUIC has a direct path to the host.
+
 ## Merge upstream changes
 
 - **Target selection.** Rust reports both `target_os = "linux"` and

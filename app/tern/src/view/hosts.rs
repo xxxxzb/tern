@@ -1974,7 +1974,7 @@ fn render_primary(
 	ui!(retain ui, parent =>
 		<div class={if phone { "tn-hs-foot" } else { "tn-hd-foot" }} hidden={hidden}>
 			<button class={if phone { "tn-hs-pill tp-press" } else { "btn sm quiet" }}
-				hidden={!stencil_platform::camera::SUPPORTED} on:click={DialogAction::Scan}>
+				hidden={!stencil_platform::camera::CAN_SCAN} on:click={DialogAction::Scan}>
 				<i:scan-qr/>{tr!("stage.hosts.scan_code")}
 			</button>
 			if !phone {
