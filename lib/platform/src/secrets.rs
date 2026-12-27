@@ -9,6 +9,8 @@
 //! - Windows: Credential Manager (generic credentials, target
 //!   `<service>/<account>`); [`encrypt`] uses DPAPI (`CryptProtectData`, bound
 //!   to the user).
+//! - `HarmonyOS` uses local Native Asset entries available after first unlock.
+//!   [`encrypt`] uses the macOS envelope with a key in the same store.
 //! - Linux: the Secret Service (GNOME Keyring, `KWallet`) over the D-Bus
 //!   session bus (items with `service` and `account` attributes); [`encrypt`]
 //!   as on macOS, its key kept in the Secret Service; [`HostError::Failed`]
@@ -28,7 +30,7 @@ use crate::android::secrets as imp;
 #[cfg(target_os = "ios")]
 use crate::ios::secrets as imp;
 #[cfg(target_env = "ohos")]
-#[path = "web/secrets.rs"]
+#[path = "ohos/secrets.rs"]
 mod imp;
 #[cfg(linux_desktop)]
 use crate::linux::secrets as imp;
@@ -53,8 +55,8 @@ pub fn get(service: &str, account: &str) -> Result<Option<Vec<u8>>, HostError> {
 /// Stores `secret` for `service` + `account`, replacing any.
 ///
 /// # Errors
-/// As [`get`], or the secret is too large for the store (Windows: 2560
-/// bytes).
+/// As [`get`], or the secret is too large for the store
+/// (1023 bytes on `HarmonyOS`, 2560 on Windows).
 pub fn set(service: &str, account: &str, secret: &[u8]) -> Result<(), HostError> {
 	let _span = tracing::debug_span!("secret_set", bytes = secret.len()).entered();
 	imp::set(service, account, secret)

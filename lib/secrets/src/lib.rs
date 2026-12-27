@@ -2,8 +2,9 @@
 //! keychain secrets), the same handle on every driver.
 //!
 //! [`secrets`] hands out the store of the running driver:
-//! - a window: the system's ([`stencil_platform::secrets`], the app id as the
-//!   service: the login keychain, Credential Manager, the Secret Service;
+//! - A `HarmonyOS` window uses Native Asset without file fallback.
+//! - other windows: the system's ([`stencil_platform::secrets`], the app id as
+//!   the service: the login keychain, Credential Manager, the Secret Service;
 //!   unsupported on the web), falling back to one `0600` file per account under
 //!   `<state dir>/<app name>/secrets` whenever the system's store fails (no
 //!   Secret Service on Linux, a locked keychain the user would not unlock, a
@@ -114,12 +115,11 @@ enum Store {
 /// system can prompt to unlock the keychain), so call it from a worker in a
 /// window.
 ///
-/// [`secrets`] hands out the running driver's store: in a window, the
-/// system's (the app id as the service) backed by owner-only files when it
-/// fails, or those files alone in a development build the system would
-/// re-ask about after every rebuild; in a headless session, a fresh
-/// in-memory store per boot that never touches the system. Take it on the
-/// UI thread (in `boot` or a handler) and clone it into workers.
+/// [`secrets`] hands out the running driver's store. A window uses the system
+/// store with the app id as the service. Outside `HarmonyOS`, owner-only
+/// files back it up or replace it for development builds that would prompt
+/// after every rebuild. A headless session gets a fresh in-memory store per
+/// boot. Take it on the UI thread and clone it into workers.
 #[derive(Clone, Debug)]
 pub struct Secrets(Store);
 
@@ -143,11 +143,9 @@ impl Secrets {
 	/// The secret stored for `account`, `None` when there is none.
 	///
 	/// # Errors
-	/// [`HostError::Locked`]: the system store holds it but keeps it locked
-	/// (the user did not unlock it) and no file holds a newer copy; any
-	/// failure of a system store without files to fall back to (a window's
-	/// reads other failures as nothing); the platform has none (the web); a
-	/// file cannot be read.
+	/// [`HostError::Locked`] when the store remains locked and no file holds
+	/// a newer copy. Also fails on unreadable files or when the system store
+	/// is absent or fails without file fallback (including `HarmonyOS`).
 	pub fn get(&self, account: &str) -> Result<Option<Vec<u8>>, HostError> {
 		match &self.0 {
 			Store::Platform => stencil_platform::secrets::get(Self::service(), account),
@@ -164,7 +162,7 @@ impl Secrets {
 	///
 	/// # Errors
 	/// As [`Secrets::get`], or the secret is too large for the system store
-	/// (Windows: 2560 bytes) with no files to fall back to.
+	/// (1023 bytes on `HarmonyOS`, 2560 on Windows) without file fallback.
 	pub fn set(&self, account: &str, secret: &[u8]) -> Result<(), HostError> {
 		match &self.0 {
 			Store::Platform => stencil_platform::secrets::set(Self::service(), account, secret),
@@ -198,7 +196,7 @@ impl Secrets {
 
 	/// Encrypts `plain` with the app's per-user key (Electron's
 	/// `safeStorage.encryptString`). Development and headless stores, and a
-	/// window's while the system's fails, only mask the bytes.
+	/// window's file fallback, only mask the bytes.
 	///
 	/// # Errors
 	/// As [`Secrets::get`].
@@ -517,7 +515,8 @@ pub fn boot(mode: Mode) {
 
 /// Switches the process's secret store to window mode.
 ///
-/// The process's store becomes the system's backed by files
+/// `HarmonyOS` uses Native Asset alone. Elsewhere,
+/// the process's store becomes the system's backed by files
 /// under the app's state directory, or, when the system would not recognize
 /// this build after a rebuild
 /// ([`stencil_platform::secrets::stable_identity`]), the development files
@@ -527,6 +526,9 @@ pub fn boot(mode: Mode) {
 #[cfg(native)]
 pub fn use_window_store() {
 	WINDOW.get_or_init(|| {
+		if cfg!(target_env = "ohos") {
+			return Secrets::platform();
+		}
 		let state =
 			stencil_os::user::Env::current().state_dir(&stencil_platform::app_identity().name);
 		match (stencil_platform::secrets::stable_identity(), state) {
