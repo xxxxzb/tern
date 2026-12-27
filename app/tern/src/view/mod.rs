@@ -67,7 +67,7 @@ pub mod canvas;
 mod card;
 pub mod carly;
 pub mod chooser;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod clawdi;
 #[cfg(desktop)]
 pub mod cloud;
@@ -170,7 +170,7 @@ pub mod profiler;
 pub mod push;
 #[cfg(native)]
 pub mod qol;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod quick;
 pub mod quicklook;
 mod reactive;
@@ -699,10 +699,8 @@ pub struct Desktop {
 	pub permissions:   permissions::View,
 	/// The quick terminal's side of this window, when it is the quick
 	/// terminal ([`quick`]).
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 	pub quick:         Option<quick::Quick>,
 	/// The desktop pet's setting as this window last saw it.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 	pub clawdi:        clawdi::Seen,
 	/// Auto update: the updater, where it stands, the Restart pills.
 	pub update:        update::View,
@@ -803,9 +801,9 @@ impl Tern {
 	/// Whether this window is the quick terminal ([`quick`]; never off the
 	/// desktop).
 	pub const fn is_quick(&self) -> bool {
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		return self.desktop.quick.is_some();
-		#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+		#[cfg(not(desktop))]
 		false
 	}
 
@@ -1141,7 +1139,7 @@ impl Tern {
 			if full {
 				self.stage.reclaim_terms(&mut self.session);
 			}
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			clawdi::changed(self);
 			if full {
 				automation::forget_gone(self);

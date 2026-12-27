@@ -90,12 +90,12 @@
 
 use std::process::ExitCode;
 
-#[cfg(all(native, not(target_os = "android")))]
+#[cfg(all(native, not(any(target_os = "android", target_env = "ohos"))))]
 use mimalloc::MiMalloc;
 
 /// Every allocation Tern's Rust code makes (window, daemon and every
 /// command-line mode); `lib.rs` declares the same for Android's library.
-#[cfg(all(native, not(target_os = "android")))]
+#[cfg(all(native, not(any(target_os = "android", target_env = "ohos"))))]
 #[global_allocator]
 static ALLOC: MiMalloc = MiMalloc;
 
@@ -150,7 +150,7 @@ fn main() -> ExitCode {
 	}
 	// A `tern` typed in a shell leaves it: its window runs as a process of
 	// its own, as `tern.com` has it on Windows.
-	#[cfg(any(target_os = "linux", target_os = "macos"))]
+	#[cfg(any(linux_desktop, target_os = "macos"))]
 	{
 		let detached = std::env::var_os(DETACHED_ENV).is_some();
 		// SAFETY: no other thread runs yet. The marker is for this process
@@ -170,7 +170,7 @@ fn main() -> ExitCode {
 	// Mesa reads its software switch from the environment, which only a
 	// process without other threads may change: before diagnostics start
 	// their writer thread.
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	{
 		let window = !command.as_deref().is_some_and(is_command_line);
 		let headless = matches!(command.as_deref(), Some("shot" | "film" | "serve"));
@@ -178,7 +178,7 @@ fn main() -> ExitCode {
 		unsafe { tern::gpu::prepare_environment(window, headless) };
 	}
 	trace(command.as_deref());
-	#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+	#[cfg(desktop)]
 	if command
 		.as_deref()
 		.is_some_and(|cmd| !matches!(cmd, "shot" | "film") && (cmd == "ssh" || is_command_line(cmd)))
@@ -254,7 +254,7 @@ fn main() -> ExitCode {
 			tern::daemon::main()
 		},
 		// An accessory app of its own, without Tern's window, GPU or runtime.
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		Some(tern::tray::COMMAND) => tern::tray::main(),
 		Some("remote") => {
 			#[cfg(unix)]
@@ -311,7 +311,7 @@ fn main() -> ExitCode {
 				// whose predecessor is still quitting takes the launches that
 				// follow once that one exited: it would take this launch and
 				// vanish.
-				#[cfg(any(windows, target_os = "linux"))]
+				#[cfg(any(windows, linux_desktop))]
 				if !command.as_deref().is_some_and(is_command_line) {
 					if alone {
 						if tern::view::world::hand_over() {
@@ -321,13 +321,13 @@ fn main() -> ExitCode {
 						tern::update::after_predecessor(tern::view::world::take_over);
 					}
 				}
-				#[cfg(not(any(windows, target_os = "linux")))]
+				#[cfg(not(any(windows, linux_desktop)))]
 				let _ = alone;
 			}
 			// A restart's wait for its predecessor and the claim of the launches
 			// in the launch timing.
 			stencil_window::perf::launch_mark("instance");
-			#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+			#[cfg(desktop)]
 			if command.as_deref().is_none_or(|cmd| !is_command_line(cmd))
 				&& !std::env::args_os()
 					.skip(1)
@@ -352,7 +352,7 @@ fn main() -> ExitCode {
 			// The window's plugins and Carly start programs on the login
 			// shell's `PATH` (above): have it asked while the window opens, so
 			// the first of them need not wait for it on the UI thread.
-			#[cfg(any(target_os = "macos", target_os = "linux"))]
+			#[cfg(any(target_os = "macos", linux_desktop))]
 			if command.as_deref().is_none_or(|cmd| !is_command_line(cmd)) {
 				stencil_login::env::warm();
 			}
@@ -388,7 +388,7 @@ fn trace(command: Option<&str>) {
 			_ => init(config("tern-remote").without_file()),
 		},
 		Some("web") => init(config("tern-web")),
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		Some(tern::tray::COMMAND) => init(config(tern::tray::LOG)),
 		Some("cloud" | "ssh") => init(config("tern").without_file()),
 		// The chat (an answer) owns the terminal: its diagnostics go to the
@@ -453,7 +453,7 @@ fn hand_off() -> bool {
 /// Set on the window [`detach`] starts, which then opens the window of a
 /// typed `tern` ([`tern::view::world::mark_typed`]) and never
 /// detaches again.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(linux_desktop, target_os = "macos"))]
 const DETACHED_ENV: &str = "TERN_DETACHED";
 
 /// Whether launch `args` (without the program) restarts detached from the
@@ -462,7 +462,7 @@ const DETACHED_ENV: &str = "TERN_DETACHED";
 /// a command-line command ([`is_command_line`], `ssh`), runs a command (`-e`)
 /// or is for automation and measurement (`--control`, `--out`,
 /// `--exit-after-first-frame`), whose output and exit the caller follows.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(linux_desktop, target_os = "macos"))]
 fn detaches(args: &[String], typed: bool) -> bool {
 	typed
 		&& !args
@@ -487,7 +487,7 @@ fn detaches(args: &[String], typed: bool) -> bool {
 /// that its shells hold Tern's privacy permissions, not the terminal's,
 /// however long that terminal runs. When it can't start, this process
 /// opens the window itself.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(linux_desktop, target_os = "macos"))]
 fn detach() -> bool {
 	use std::os::unix::process::CommandExt as _;
 	let Ok(exe) = std::env::current_exe() else {
@@ -513,7 +513,7 @@ fn detach() -> bool {
 /// own (`stencil_harness::cli::run`: `shot`, `film`, `serve`, `ctl`,
 /// `register`, `unregister`, `bundle`, `help`). On Windows these borrow the
 /// console; they never go to a running Tern.
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[cfg(desktop)]
 fn is_command_line(command: &str) -> bool {
 	matches!(
 		command,
@@ -549,7 +549,7 @@ fn is_command_line(command: &str) -> bool {
 		|| tern::daemon::cli::handles(command)
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, any(linux_desktop, target_os = "macos")))]
 mod tests {
 	use super::detaches;
 

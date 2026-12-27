@@ -1,24 +1,270 @@
 use super::*;
 
+#[cfg(native)]
+fn restoring() -> LoginState {
+	let mut login = LoginState::Idle;
+	login.start(&ConnectReason::Restore);
+	login
+}
+
+#[cfg(native)]
+fn unreachable() -> ConnectError {
+	ConnectError::Unreachable(remote::Unreachable {
+		ways:    Vec::new(),
+		timeout: Some(Duration::from_secs(10)),
+		why:     String::from("timed out"),
+	})
+}
+
+#[cfg(native)]
+fn pairing_link(seed: u8) -> remote::pair::Link {
+	use stencil_encoding::base64::{Engine as _, URL_SAFE_NO_PAD};
+
+	let (id, fingerprint) = remote::pair::sample_host();
+	remote::pair::Link {
+		id,
+		fingerprint,
+		name: String::from("desk"),
+		user: String::from("me"),
+		secret: URL_SAFE_NO_PAD.encode([seed; remote::pair::SECRET_LEN]),
+		expires: None,
+		addrs: vec!["192.0.2.1:8376".parse().unwrap()],
+	}
+}
+
+#[cfg(desktop)]
+fn connected() -> (Client, Welcome) {
+	use crate::daemon::{client, wire::VERSION};
+
+	let welcome = Welcome {
+		ids:      1 << 20,
+		layout:   None,
+		identity: Identity::local(),
+		conn:     1,
+		build:    None,
+		version:  VERSION,
+		plugins:  None,
+		window:   Some(String::new()),
+	};
+	(client::recording(VERSION, None).0, welcome)
+}
+
+#[test]
+#[cfg(desktop)]
+fn rescanning_only_switches_to_an_attached_host_when_its_link_is_live() {
+	let mut s =
+		Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
+	let link = pairing_link(1);
+	let (client, welcome) = connected();
+	let host = s
+		.attach_client(&link.spec().to_string(), client, welcome)
+		.unwrap();
+	s.switch_host(LOCAL);
+	for state in
+		[HostState::Stalled, HostState::Reconnecting { attempt: 2, error: String::from("offline") }]
+	{
+		s.set_host_state(host, state);
+		assert_eq!(s.pair_host(&link), Ok(host));
+		assert_eq!(s.current_host(), LOCAL);
+	}
+	s.set_host_state(host, HostState::Connected);
+	assert_eq!(s.pair_host(&link), Ok(host));
+	assert_eq!(s.current_host(), host);
+}
+
+#[test]
+#[cfg(native)]
+fn a_new_code_or_address_can_replace_a_pending_pairing() {
+	let mut s =
+		Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
+	let link = pairing_link(1);
+	let host = s.pair_host(&link).unwrap();
+	let old = s
+		.host_mut(host)
+		.unwrap()
+		.begin_login(ConnectReason::pair(&link));
+	let next = pairing_link(2);
+	let mut moved = link.clone();
+	moved.addrs[0] = "192.0.2.2:8376".parse().unwrap();
+	let pending = &s.host(host).unwrap().login;
+	assert!(pending.pairing(&link));
+	assert!(!pending.pairing(&next));
+	assert!(!pending.pairing(&moved));
+
+	let new = s
+		.host_mut(host)
+		.unwrap()
+		.begin_login(ConnectReason::pair(&next));
+	let tx = s.daemon.attempts.tx.clone();
+	tx.send(Attempt::Finished { login: old, result: Err(unreachable()) })
+		.unwrap();
+	s.poll_attempts();
+	assert!(s.out.toasts.is_empty());
+	assert!(s.host(host).unwrap().login.pairing(&next));
+	tx.send(Attempt::Finished { login: new, result: Err(unreachable()) })
+		.unwrap();
+	s.poll_attempts();
+	assert!(matches!(s.host(host).unwrap().link.state, HostState::Failed(_)));
+	assert!(!s.host(host).unwrap().login.pairing(&next));
+	assert_eq!(s.out.toasts.len(), 1);
+}
+
+#[test]
+#[cfg(desktop)]
+fn a_network_retry_respects_the_host_shown_when_it_finishes() {
+	for (reason, other_first, show_saved) in [
+		(ConnectReason::RetryRestore, true, false),
+		(ConnectReason::RetryRestore, false, true),
+		(ConnectReason::Restore, true, true),
+		(ConnectReason::Explicit, true, true),
+	] {
+		let mut s =
+			Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
+		let saved = s.stage_host("me@desk").unwrap();
+		let login = s.host_mut(saved).unwrap().begin_login(reason);
+		let (client, mut welcome) = connected();
+		welcome.layout = Some(serde_json::to_string(&s.structure(LOCAL)).unwrap());
+		if other_first {
+			let other = s
+				.register_host(parse("me@laptop").unwrap(), None, None)
+				.unwrap();
+			let (other_client, other_welcome) = connected();
+			s.attach_host(other, other_client, other_welcome);
+			s.drop_host_state(LOCAL);
+			assert_eq!(s.current_host(), other);
+		}
+		let before = s.space;
+		s.daemon
+			.attempts
+			.tx
+			.send(Attempt::Finished { login, result: Ok((client, welcome)) })
+			.unwrap();
+		s.poll_attempts();
+		assert!(s.host(saved).unwrap().link.attached());
+		assert!(!s.host_spaces(saved).is_empty());
+		if show_saved {
+			assert_eq!(s.current_host(), saved);
+		} else {
+			assert_eq!(s.space, before);
+		}
+	}
+}
+
+#[test]
+#[cfg(native)]
+fn an_offline_restore_retries_once_even_if_the_network_returns_during_the_handshake() {
+	let timeout = unreachable();
+	let mut restore = restoring();
+	assert!(!restore.finished(Some(&timeout)));
+	assert!(!restore.network_changed(false));
+	assert!(restore.network_changed(true));
+	assert!(!restore.network_changed(true));
+
+	let mut restore = restoring();
+	assert!(!restore.network_changed(true));
+	assert!(!restore.network_changed(true));
+	assert!(restore.finished(Some(&timeout)));
+	assert!(!restore.network_changed(true));
+
+	let mut restore = restoring();
+	assert!(!restore.network_changed(true));
+	assert!(!restore.network_changed(false));
+	assert!(!restore.finished(Some(&timeout)));
+	assert!(restore.network_changed(true));
+}
+
+#[test]
+#[cfg(native)]
+fn a_network_change_never_retries_a_completed_login_or_a_credential_failure() {
+	for error in [
+		None,
+		Some(ConnectError::Denied(Box::new(remote::Denial {
+			user:      None,
+			keys:      Vec::new(),
+			tailscale: false,
+			stage:     remote::DenialStage::Hello,
+			reason:    String::from("denied"),
+		}))),
+		Some(ConnectError::NoCredentials(String::from("locked"))),
+		Some(ConnectError::HostKeyMismatch {
+			authority: String::from("desk:8376"),
+			expected:  String::from("old"),
+			got:       String::from("new"),
+		}),
+	] {
+		let mut restore = restoring();
+		assert!(!restore.network_changed(true));
+		assert!(!restore.finished(error.as_ref()));
+		assert!(!restore.network_changed(true));
+	}
+}
+
+#[test]
+#[cfg(native)]
+fn a_network_change_does_not_replay_a_pairing_code_or_an_explicit_login() {
+	for reason in
+		[ConnectReason::pair(&pairing_link(1)), ConnectReason::Explicit, ConnectReason::SwitchWindow]
+	{
+		let mut login = LoginState::Idle;
+		login.start(&reason);
+		assert!(!login.network_changed(true));
+		assert!(!login.finished(Some(&unreachable())));
+		assert!(!login.network_changed(true));
+	}
+}
+
+#[test]
+#[cfg(native)]
+fn an_old_restore_cannot_fail_a_pairing_or_a_new_host_in_the_same_slot() {
+	let mut s =
+		Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
+	let host = s.stage_host("me@desk").unwrap();
+	let restore = s
+		.host_mut(host)
+		.unwrap()
+		.begin_login(ConnectReason::Restore);
+	let pair = s
+		.host_mut(host)
+		.unwrap()
+		.begin_login(ConnectReason::pair(&pairing_link(1)));
+	let tx = s.daemon.attempts.tx.clone();
+	tx.send(Attempt::Finished { login: restore, result: Err(unreachable()) })
+		.unwrap();
+	s.poll_attempts();
+	assert_eq!(s.host(host).unwrap().link.state, HostState::Connecting);
+
+	s.detach_host(host);
+	let replacement = s.stage_host("me@other").unwrap();
+	assert_eq!(replacement, host);
+	let current = s
+		.host_mut(replacement)
+		.unwrap()
+		.begin_login(ConnectReason::pair(&pairing_link(2)));
+	tx.send(Attempt::Finished { login: pair, result: Err(unreachable()) })
+		.unwrap();
+	s.poll_attempts();
+	assert_eq!(s.host(replacement).unwrap().link.state, HostState::Connecting);
+	assert!(s.out.toasts.is_empty());
+	tx.send(Attempt::Finished { login: current, result: Err(unreachable()) })
+		.unwrap();
+	s.poll_attempts();
+	assert!(matches!(s.host(replacement).unwrap().link.state, HostState::Failed(_)));
+	assert_eq!(s.out.toasts.len(), 1);
+}
+
 #[test]
 #[cfg(native)]
 fn restoring_a_host_is_silent_but_an_explicit_connection_always_reports_failure() {
 	let mut s =
 		Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
-	let unreachable = || {
-		ConnectError::Unreachable(remote::Unreachable {
-			ways:    Vec::new(),
-			timeout: Some(Duration::from_secs(10)),
-			why:     String::from("timed out"),
-		})
-	};
 	// Returns whether a failed attempt on `host` left a notice.
 	let fail = |s: &mut Session, host: HostId, reason| {
 		s.out.toasts.clear();
+		let login = s.host_mut(host).unwrap().begin_login(reason);
 		s.daemon
 			.attempts
 			.tx
-			.send(Attempt::Finished { host, reason, result: Err(unreachable()) })
+			.send(Attempt::Finished { login, result: Err(unreachable()) })
 			.expect("sent");
 		assert!(s.poll_attempts(), "the attempt landed");
 		assert_eq!(
@@ -29,6 +275,7 @@ fn restoring_a_host_is_silent_but_an_explicit_connection_always_reports_failure(
 	};
 	let host = s.stage_host("me@desk").expect("a host");
 	assert!(!fail(&mut s, host, ConnectReason::Restore), "silent even with notices on");
+	assert!(!fail(&mut s, host, ConnectReason::RetryRestore));
 	assert!(fail(&mut s, host, ConnectReason::SwitchWindow));
 
 	s.set_host_quiet("me@desk", true);
@@ -430,6 +677,44 @@ fn a_shells_directory_is_on_the_machine_its_daemon_connection_reached() {
 	assert!(!names_machine_of(&hosts, 4, "devbox"), "only that host's machine");
 }
 
+#[cfg(native)]
+fn denied(stage: remote::DenialStage) -> ConnectError {
+	ConnectError::Denied(Box::new(remote::Denial {
+		user: Some(String::from("you")),
+		keys: Vec::new(),
+		tailscale: false,
+		stage,
+		reason: String::from("permission denied"),
+	}))
+}
+
+#[test]
+#[cfg(native)]
+fn only_a_second_hello_denial_keeps_the_pairing_refusal() {
+	let refusal = denied(remote::DenialStage::Hello);
+	let mut second = refusal.clone();
+	if let ConnectError::Denied(denial) = &mut second {
+		denial.user = None;
+	}
+	let retry =
+		|fallback: Result<(), ConnectError>| pair_with_fallback(Err(refusal.clone()), || fallback);
+	assert_eq!(retry(Ok(())), Ok(()));
+	assert_eq!(retry(Err(second)), Err(refusal.clone()));
+	for error in [
+		unreachable(),
+		ConnectError::NoCredentials(String::from("locked")),
+		ConnectError::HostKeyMismatch {
+			authority: String::from("desk:8376"),
+			expected:  String::from("old"),
+			got:       String::from("new"),
+		},
+		denied(remote::DenialStage::Session { user: None, why: None }),
+	] {
+		assert_eq!(retry(Err(error.clone())), Err(error.clone()));
+		assert_eq!(pair_with_fallback(Err(error.clone()), || Ok(())), Err(error));
+	}
+}
+
 /// A pairing refused before any key was challenged blames the code;
 /// one refused after it (the code was taken, the login failed) or a
 /// computer that never answered says what happened instead.
@@ -438,15 +723,6 @@ fn a_shells_directory_is_on_the_machine_its_daemon_connection_reached() {
 fn a_pairing_failure_blames_the_code_only_when_the_host_took_no_key() {
 	let mut s =
 		Session::new(crate::settings::Settings::default(), std::path::PathBuf::from("/tmp"), true);
-	let denied = |stage| {
-		ConnectError::Denied(Box::new(remote::Denial {
-			user: Some(String::from("you")),
-			keys: Vec::new(),
-			tailscale: false,
-			stage,
-			reason: String::from("permission denied"),
-		}))
-	};
 	let cases = [
 		("you@one.example", denied(remote::DenialStage::Hello), "Your computer refused this code"),
 		(
@@ -466,11 +742,14 @@ fn a_pairing_failure_blames_the_code_only_when_the_host_took_no_key() {
 	];
 	for (address, error, says) in cases {
 		let host = s.stage_host(address).expect("a host");
-		let name = String::from("studio");
+		let login = s
+			.host_mut(host)
+			.unwrap()
+			.begin_login(ConnectReason::pair(&pairing_link(1)));
 		s.daemon
 			.attempts
 			.tx
-			.send(Attempt::Paired { host, result: Err(error), name })
+			.send(Attempt::Finished { login, result: Err(error) })
 			.expect("sent");
 		s.out.toasts.clear();
 		assert!(s.poll_attempts(), "{address}: the attempt landed");

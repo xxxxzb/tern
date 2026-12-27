@@ -761,7 +761,7 @@ mod relay;
 pub mod remote;
 #[cfg(unix)]
 mod rescue;
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 mod scope;
 #[cfg(native)]
 pub mod script;
@@ -886,7 +886,7 @@ const fn elevated() -> bool {
 
 /// Whether a `tern daemon` on `socket`, started in `env`, is its user's own:
 /// the one that shows a tray ([module docs](self#tray)).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn is_own_daemon(socket: &std::path::Path, env: Env<'_>, elevated: bool) -> bool {
 	env.path(SOCKET_ENV).is_none() && own_socket_path_in(env, elevated).as_deref() == Some(socket)
 }
@@ -1090,7 +1090,7 @@ pub fn main() -> ExitCode {
 /// start.
 #[cfg(native)]
 fn start_at_login(socket: &std::path::Path) -> ExitCode {
-	#[cfg(all(desktop, target_os = "linux"))]
+	#[cfg(linux_desktop)]
 	remote::start_at_login();
 	if transport::connect(socket).is_ok() {
 		tracing::info!(path = %socket.display(), "session daemon already running at login");

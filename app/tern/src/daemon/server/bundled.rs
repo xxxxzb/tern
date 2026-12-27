@@ -8,11 +8,13 @@
 use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc, time::Instant};
 
 use flume::{Receiver, RecvTimeoutError, Sender, unbounded};
+#[cfg(hosts)]
+use tern_plugins::replica::cap::Caps;
 use tern_plugins::{
 	catalog::UiBundle,
 	replica::{
 		Hosted, Script, Step, ViewFrame, ViewOp,
-		cap::{Access, Caps, Wake},
+		cap::{Access, Wake},
 	},
 };
 

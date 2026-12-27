@@ -397,7 +397,7 @@ pub struct SqliteView {
 	refused:          Vec<String>,
 	/// The watch on a read-only database's file (the Databases preference
 	/// "Refresh read-only databases").
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	watch:            Option<stencil_os::watch::FileWatch>,
 	/// Set by the watch when the file changed; the next poll refreshes.
 	file_changed:     Arc<std::sync::atomic::AtomicBool>,
@@ -1205,7 +1205,7 @@ fn mount(
 		cleared: Cleared::default(),
 		asking_collation: false,
 		refused: Vec::new(),
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		watch: None,
 		file_changed: Arc::default(),
 		log_path: None,
@@ -1618,7 +1618,7 @@ fn poll_file(app: &mut Tern, id: u64) -> bool {
 /// another host ([`SqliteSession::watch`]).
 fn sync_watches(app: &mut Tern) {
 	let on = app.session.settings.sqlite.watch_read_only;
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	let wake = app.sqlite.wake();
 	let Tern { session, stage, .. } = app;
 	for view in stage.registered_views_mut::<crate::view::sqlite::SqliteView>() {
@@ -1627,15 +1627,15 @@ fn sync_watches(app: &mut Tern) {
 			hosted.watch(want);
 			continue;
 		}
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		watch_here(view, session, want, &wake);
-		#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+		#[cfg(not(desktop))]
 		let _ = (&session, want);
 	}
 }
 
 /// Keeps `view`'s watch on its file on this machine while `want`.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn watch_here(view: &mut SqliteView, session: &Session, want: bool, wake: &stencil_thread::Wake) {
 	let path = session
 		.pane(view.id)
@@ -1670,7 +1670,7 @@ fn watch_here(view: &mut SqliteView, session: &Session, want: bool, wake: &stenc
 
 /// How long the database watch gathers changes before it reports (a
 /// writer's burst refreshes once).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const WATCH_LATENCY: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Asks about the first collation block `id`'s database needs that SQLite

@@ -1158,7 +1158,7 @@ fn open_request(
 		display: block.display.clone(),
 		fit,
 		quality: block.quality.resolve(here),
-		session: (here && cfg!(target_os = "linux")).then(SessionEnv::current),
+		session: (here && cfg!(linux_desktop)).then(SessionEnv::current),
 		audio,
 	}
 }
@@ -2232,7 +2232,7 @@ pub fn grabbing(app: &Tern) -> bool {
 }
 
 /// The grabbed block's id.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn grabbed_id(app: &Tern) -> Option<u64> {
 	app.stage
 		.registered_views::<crate::view::screen::ScreenView>()
@@ -2245,7 +2245,7 @@ fn grabbed_id(app: &Tern) -> Option<u64> {
 /// Motion moves the host's pointer, presses, releases and scrolls go to
 /// the host where it is; whether it was the grab's. The lock ending lets
 /// go of the grab.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 #[expect(clippy::cast_possible_truncation, reason = "pointer travel in points")]
 pub fn locked_event(app: &mut Tern, event: &stencil_platform::Event) -> bool {
 	use stencil_platform::Event as E;
@@ -2280,7 +2280,7 @@ pub fn locked_event(app: &mut Tern, event: &stencil_platform::Event) -> bool {
 /// Brings the window to what its screen blocks want: the pointer locked
 /// while one grabs it, full screen while one covers the window (left
 /// again with it, unless the window was full screen before).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub fn host_sync(app: &mut Tern, host: &mut stencil_platform::Host) {
 	let lock = grabbing(app) && app.session.window_focused;
 	if app.screen_hold.locked != lock {

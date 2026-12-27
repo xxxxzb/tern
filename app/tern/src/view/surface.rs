@@ -381,9 +381,9 @@ impl Look {
 			native_output: app.session.settings.command_lenses,
 			window_focused: app.session.window_focused,
 			phone: super::phone::on(app),
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+			#[cfg(desktop)]
 			compact: super::quick::compact(app),
-			#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+			#[cfg(not(desktop))]
 			compact: false,
 			touch_client: super::phone::client(app),
 		}
@@ -2574,6 +2574,8 @@ pub(super) enum Sizing {
 	Local,
 	/// Only the viewport moves during a shrink or after the program exits.
 	Fixed,
+	/// Keep the input row above a moving keyboard without resizing the program.
+	Keyboard,
 }
 
 /// Reserves the views' edge and fits the grid. The host applies any
@@ -2592,6 +2594,7 @@ pub(super) fn plan(
 	let fit = match sizing {
 		Sizing::Live | Sizing::Local => grid.fit(ui, term),
 		Sizing::Fixed => grid.fit_viewport(ui),
+		Sizing::Keyboard => grid.fit_keyboard(ui),
 	};
 	Planned { size, fit }
 }

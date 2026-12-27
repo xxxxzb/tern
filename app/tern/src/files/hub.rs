@@ -161,7 +161,7 @@ pub const ORPHAN_AGE: Duration = Duration::from_secs(600);
 const FLUSH_WAIT: Duration = Duration::from_secs(3);
 
 /// How the watcher coalesces a file's events.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const WATCH_LATENCY: Duration = Duration::from_millis(50);
 
 /// How long an open text file must rest after a change before its buffer
@@ -723,7 +723,7 @@ impl Drop for Hub {
 /// The per-file watch, reporting to the hub thread (`None` where the
 /// platform has no watching, or it could not start: buffers then follow
 /// the disk only when saved or reverted).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn watcher(tx: &Sender<Msg>) -> Option<stencil_os::watch::FileWatch> {
 	use stencil_os::watch::{self, Event};
 	let tx = tx.clone();
@@ -745,16 +745,16 @@ fn watcher(tx: &Sender<Msg>) -> Option<stencil_os::watch::FileWatch> {
 }
 
 /// No per-file watching on this platform (iOS hosts no daemon).
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 const fn watcher(_: &Sender<Msg>) -> Option<NoWatch> {
 	None
 }
 
 /// Stands in for the watch where there is none.
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 struct NoWatch;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 impl NoWatch {
 	/// Nothing to watch with.
 	#[expect(clippy::unused_self, reason = "the platform watch's signature")]
@@ -766,10 +766,10 @@ impl NoWatch {
 }
 
 /// The watch type of this platform.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 type Watch = stencil_os::watch::FileWatch;
 /// The watch type of this platform.
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(desktop))]
 type Watch = NoWatch;
 
 /// A job for a worker.
@@ -881,10 +881,7 @@ enum Msg {
 		result:  Result<disk::Written, SaveFailure>,
 	},
 	/// Watched files changed.
-	#[cfg_attr(
-		not(any(target_os = "macos", target_os = "linux", windows)),
-		expect(dead_code, reason = "no watcher sends it here")
-	)]
+	#[cfg_attr(not(desktop), expect(dead_code, reason = "no watcher sends it here"))]
 	Watch(Vec<PathBuf>),
 	/// A [`Request::Watch`]'s path was resolved.
 	Watching {

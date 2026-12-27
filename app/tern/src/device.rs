@@ -1,8 +1,8 @@
 //! This device's own SSH key.
 //!
 //! How a client without `ssh-agent` or `~/.ssh`
-//! (iOS) proves who it is to `tern remote serve`. The key is Ed25519,
-//! generated on first use and kept in the app's secure store (the Keychain)
+//! proves who it is to `tern remote serve`. The key is Ed25519,
+//! generated on first use and kept in the app's secure store
 //! as OpenSSH PEM; its public half goes into the host's `authorized_keys`
 //! (the Add remote host dialog shows it, and [`publish`] writes it next to
 //! the settings).
@@ -25,6 +25,12 @@ pub const PUBLIC_FILE: &str = "device.pub";
 /// parse.
 pub fn key(secrets: &Secrets) -> io::Result<PrivateKey> {
 	let _span = tracing::debug_span!("device_key").entered();
+	// Parallel logins must offer the same key on the first launch.
+	#[cfg(any(target_env = "ohos", test))]
+	let _guard = {
+		static FIRST_USE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+		FIRST_USE.lock()
+	};
 	if let Some(key) = stored(secrets)? {
 		return Ok(key);
 	}
@@ -113,6 +119,29 @@ fn store(secrets: &Secrets, key: &PrivateKey) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn concurrent_first_logins_offer_the_saved_key() {
+		let secrets = stencil_secrets::secrets();
+		let start = std::sync::Arc::new(std::sync::Barrier::new(4));
+		let workers = (0..4)
+			.map(|_| {
+				let start = start.clone();
+				let secrets = secrets.clone();
+				stencil_thread::Builder::new("device-login", stencil_thread::Qos::User)
+					.spawn(move || {
+						start.wait();
+						public_line(&key(&secrets).expect("generate"))
+					})
+					.expect("spawn")
+			})
+			.collect::<Vec<_>>();
+		for worker in workers {
+			let offered = worker.join().expect("login");
+			let saved = stored(&secrets).expect("read").expect("device key");
+			assert_eq!(offered, public_line(&saved));
+		}
+	}
 
 	#[test]
 	fn the_key_is_made_once_and_an_imported_one_replaces_it() {

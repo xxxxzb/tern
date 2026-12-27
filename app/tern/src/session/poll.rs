@@ -347,7 +347,7 @@ impl Session {
 					},
 					// Only Linux has a primary selection.
 					ShellEvent::Other(Event::ClipboardWrite { target, data })
-						if target == ClipboardTarget::Clipboard || cfg!(target_os = "linux") =>
+						if target == ClipboardTarget::Clipboard || cfg!(linux_desktop) =>
 					{
 						let (mut text, mut html, mut custom) = (None, None, Vec::new());
 						for (mime, bytes) in data {

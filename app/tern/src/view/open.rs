@@ -112,7 +112,7 @@ fn answer(app: &mut Tern, host: HostId, Incoming { request, mut reply }: Incomin
 		&& hosts::on_this_machine(host)
 	{
 		// A hidden quick terminal shows by its own means, keyboard included.
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		super::quick::reveal(app);
 		app.system.activate_app_with_token(token);
 	}

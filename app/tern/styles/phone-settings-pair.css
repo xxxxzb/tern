@@ -6,6 +6,9 @@
 	:scope {
 		/* ---------- the frame: the picture under corner brackets, the pill at its foot */
 		.tn-pp-view {
+			&[hidden] {
+				display: none;
+			}
 			position: relative;
 			height: 330px;
 			margin: 4px 12px 0;
@@ -253,11 +256,9 @@
 			min-width: 0;
 		}
 		.tn-pp-t {
-			overflow: hidden;
 			font: 600 20px/26px var(--sans);
 			color: var(--t1);
-			text-overflow: ellipsis;
-			white-space: nowrap;
+			overflow-wrap: anywhere;
 		}
 		.tn-pp-m {
 			overflow: hidden;

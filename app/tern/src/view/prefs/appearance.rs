@@ -785,7 +785,7 @@ fn window_tabs(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel
 		|s| s.tab_activity,
 		|s, v| s.tab_activity = v,
 	);
-	#[cfg(any(target_os = "linux", windows))]
+	#[cfg(any(linux_desktop, windows))]
 	switch(
 		doc,
 		prefs,

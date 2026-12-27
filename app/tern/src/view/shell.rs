@@ -116,7 +116,7 @@ impl Reaction for Regions {
 		for each in PaneHeaders::ALL {
 			app.ui.toggle_class(html, each.class(), each == heads);
 		}
-		#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+		#[cfg(desktop)]
 		super::quick::sync_classes(app);
 	}
 }

@@ -151,10 +151,27 @@ mod tests {
 		assert_eq!(app.system.dialogs().count(), 0, "no message box");
 		assert_eq!(count(&app, "body > .toast"), 0, "no toast");
 		assert!(!paired(&app), "nothing is paired before the answer");
+		let cancel = app
+			.ui
+			.query_all(".tn-pp-confirm .tn-pp-alt")
+			.expect("selector")[0];
+		assert!(app.ui.click(cancel));
+		app.drain_deferred();
+		assert!(!crate::view::phone_sheet::is_open(&app));
+		assert!(!paired(&app), "cancelling leaves the host unpaired");
+
+		app.system_event(&SystemEvent::OpenUrl(link.to_url()));
+		let mut second = link.clone();
+		second.name = "Another computer".into();
+		second.user = "someone-else".into();
+		app.system_event(&SystemEvent::OpenUrl(second.to_url()));
+		assert_eq!(count(&app, ".tn-pp-card"), 1);
 		let pair = app.ui.query_all(".tn-pp-pair").expect("selector")[0];
 		assert!(app.ui.click(pair), "the Pair button handles the click");
 		app.drain_deferred();
 		assert!(paired(&app), "Pair adds the host the code names");
+		let other = second.spec().to_string();
+		assert!(!app.session.hosts().iter().any(|h| h.address() == other));
 	}
 
 	/// The system opening a pairing link (the camera read a code, a page

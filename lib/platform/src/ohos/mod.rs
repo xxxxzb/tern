@@ -90,6 +90,11 @@ fn send_event(event: Event) {
 pub struct Proxy;
 
 impl Proxy {
+	/// Delivers a link from the ability on the window thread.
+	pub fn open_url(&self, url: String) {
+		send_event(Event::OpenUrl(url));
+	}
+
 	/// Coalesces outstanding wakeups.
 	pub fn wake(&self) {
 		if !WAKING.swap(true, Ordering::AcqRel) {

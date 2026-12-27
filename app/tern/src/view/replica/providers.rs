@@ -84,7 +84,7 @@ enum Identity {
 }
 // Android currently has no page engine here. iOS and the Windows WebView2
 // fallback ignore Private; a plugin must never inherit the app's cookie store.
-const PRIVATE_WEB: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+const PRIVATE_WEB: bool = cfg!(any(linux_desktop, target_os = "macos"));
 struct Active {
 	source:      u64,
 	incarnation: u64,

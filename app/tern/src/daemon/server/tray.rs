@@ -13,7 +13,7 @@
 //! session has a helper ([`Tray::of`]); a daemon inside another program
 //! never starts any ([`Tray::none`]).
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use std::sync::Arc;
 use std::{
 	io,
@@ -22,7 +22,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use stencil_os::watch::FileWatch;
 
 #[cfg(doc)]
@@ -37,7 +37,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// How long `settings.json` rests after a change before it is read: a
 /// save replaces it once, an editor may write it in pieces.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 const SETTLE: Duration = Duration::from_millis(200);
 
 /// How long a helper runs before its end stops counting against the next
@@ -104,7 +104,7 @@ pub(super) struct Tray {
 	/// said.
 	wanted:    bool,
 	/// Watches `settings.json` for that setting.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	_watch:    Option<FileWatch>,
 }
 
@@ -112,15 +112,15 @@ impl Tray {
 	/// No helper, ever: a daemon inside another program (tests, stand-ins).
 	pub(super) const fn none() -> Self {
 		Self {
-			launch: None,
-			helper: None,
-			attempts: Attempts { failed: 0, next: None },
-			looked: None,
-			dismissed: None,
-			retired: false,
-			wanted: false,
-			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
-			_watch: None,
+			launch:                 None,
+			helper:                 None,
+			attempts:               Attempts { failed: 0, next: None },
+			looked:                 None,
+			dismissed:              None,
+			retired:                false,
+			wanted:                 false,
+			#[cfg(desktop)]
+			_watch:                 None,
 		}
 	}
 
@@ -136,7 +136,7 @@ impl Tray {
 	/// runs it, `tern-tray` ([`stencil_platform::helper_program`]): the tray
 	/// uses `AppKit`, so run as Tern.app it would check in with Launch Services
 	/// as Tern, and opening Tern would activate it instead of opening a window.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	pub(super) fn of(socket: &Path, wanted: bool, notes: &Arc<super::Notes>) -> Self {
 		let own = crate::daemon::is_own_daemon(
 			socket,
@@ -162,7 +162,7 @@ impl Tray {
 	/// The setting is `on` now: the loop's next look
 	/// ([`Daemon::tray_due`]) starts a helper or tells the tray to quit
 	/// without waiting out [`LOOK_EVERY`].
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	pub(super) const fn want(&mut self, on: bool) {
 		if self.wanted != on {
 			self.wanted = on;
@@ -353,7 +353,7 @@ impl Daemon {
 /// changes it is read on the watch's own thread and the loop told what it
 /// says ([`Note::TrayIcon`]). `None` when it cannot be watched: the helper
 /// then follows what the daemon read starting up.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn watch_setting(notes: &Arc<super::Notes>) -> Option<FileWatch> {
 	let path = crate::settings::file()?;
 	let notes = Arc::clone(notes);
@@ -440,7 +440,7 @@ const fn graphical() -> bool {
 /// Whether this process may show a tray icon: on Linux it was started with
 /// a display to reach (`DISPLAY` or `WAYLAND_DISPLAY`; a daemon started
 /// over SSH or by the system service has neither).
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 fn graphical() -> bool {
 	["DISPLAY", "WAYLAND_DISPLAY"]
 		.iter()
@@ -488,7 +488,7 @@ mod tests {
 	/// A daemon the tray helper starts inherits the helper's environment: it
 	/// shows a tray again on the user's own socket, elevated or not, and one
 	/// moved with [`crate::daemon::SOCKET_ENV`] shows none.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	#[test]
 	fn a_daemon_the_helper_starts_shows_a_tray_of_its_own() {
 		use std::ffi::{OsStr, OsString};

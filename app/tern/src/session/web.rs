@@ -37,7 +37,7 @@ use crate::{
 /// tells this machine's daemon it takes ops as it attaches
 /// ([`offer_browsers`]), so scripts get that answer rather than
 /// `no_window`.
-pub const DRIVES_PAGES: bool = cfg!(any(target_os = "macos", target_os = "linux", windows));
+pub const DRIVES_PAGES: bool = cfg!(desktop);
 
 /// Where [`Session::open_browser_by`] puts a browser block by another block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

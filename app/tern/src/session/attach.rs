@@ -1035,7 +1035,7 @@ impl Session {
 	}
 
 	/// A secondary window opens only once its worker has joined the daemon.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	pub(crate) fn join_daemon(
 		&mut self,
 		client: Client,
@@ -1144,13 +1144,13 @@ impl Session {
 	/// Holds back the local daemon and its session restore until the user
 	/// leaves recovery mode or answers the offer to move Tern to Applications.
 	/// This machine's panes wait meanwhile.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	pub const fn defer_daemon(&mut self) {
 		self.daemon.deferred = true;
 	}
 
 	/// Attaches to this machine's daemon after [`Session::defer_daemon`].
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	pub fn resume_daemon(&mut self) {
 		if std::mem::take(&mut self.daemon.deferred) {
 			self.attach_daemon();
@@ -1532,7 +1532,7 @@ impl Session {
 		} else {
 			welcome.window.clone()
 		};
-		#[cfg(native)]
+		#[cfg(desktop)]
 		let asked_key = if host == LOCAL {
 			self.window_key.clone()
 		} else {

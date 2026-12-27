@@ -16,6 +16,9 @@ use std::fmt;
 /// Whether this target has a camera [`open`] can start.
 pub const SUPPORTED: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
+/// A system scanner can read codes without exposing camera frames.
+pub const CAN_SCAN: bool = SUPPORTED || cfg!(target_env = "ohos");
+
 /// The frames [`open`] hands over: which part of the picture, how large and
 /// in which pixel formats. Read once, when the camera opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

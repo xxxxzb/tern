@@ -18,6 +18,7 @@ use std::{
 };
 
 use serde_json::{Map, Value as Json, json};
+#[cfg(desktop)]
 use stencil_i18n::tr;
 use stencil_procs::{Proc, Snapshot, State};
 use tern_plugins::replica::cap::{Access, Capability, Reply, Signal, View as Rows};

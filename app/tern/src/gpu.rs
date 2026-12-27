@@ -29,9 +29,9 @@ pub fn options() -> GpuOptions {
 	crate::view::app::register_shaders();
 	let saved = Settings::saved_gpu();
 	let dir = dir();
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	let recovery = crate::launch_guard::recovering().then(|| recovery_choice(dir.as_deref()));
-	#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+	#[cfg(not(desktop))]
 	let recovery = None;
 	let (choice, prefer) = recovery.map_or_else(
 		|| (choice_in(saved.renderer, dir.as_deref()), saved.opengl.then_some(Api::OpenGlEs)),
@@ -48,7 +48,7 @@ pub fn options() -> GpuOptions {
 	if let Some(root) = stencil_os::user::Env::current().cache_dir("Tern") {
 		stencil_ui::gfx::set_shader_cache(shader_cache(&root.join(SHADERS), crate::VERSION));
 	}
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	{
 		let set = stencil_platform::software_gl::added();
 		if !set.is_empty() {
@@ -101,7 +101,7 @@ fn shader_cache(root: &Path, version: &str) -> PathBuf {
 /// # Safety
 ///
 /// No other thread may run: call it first thing in `main`.
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 pub unsafe fn prepare_environment(window: bool, headless: bool) {
 	let cpu = match stencil_window::gpu_preference() {
 		Ok(Some(choice)) => (window || headless) && choice == GpuChoice::Cpu,
@@ -115,7 +115,7 @@ pub unsafe fn prepare_environment(window: bool, headless: bool) {
 
 /// Software on Windows; automatic recovery on Linux (which also applies
 /// its saved driver failures) and macOS (which has no software Metal).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn recovery_choice(dir: Option<&Path>) -> GpuChoice {
 	if cfg!(windows) {
 		return GpuChoice::Cpu;

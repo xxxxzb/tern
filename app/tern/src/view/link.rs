@@ -6,7 +6,7 @@
 //! - **The pane dims** (`#panel.lk-lost`) and keeps what it showed; the top bar
 //!   and Back still work.
 //! - **The title's second line says so** (`.ph-link` in the top bar's line
-//!   under the title): "reconnecting · 4s", counting up, over a warn hairline
+//!   under the title): "Reconnecting · 4s", counting up, over a warn hairline
 //!   under the bar that fills while it connects.
 //! - **A pill under the top bar** (`.lk-pill`) names the host and the try, and
 //!   offers Retry, which goes busy in place.
@@ -247,6 +247,11 @@ fn controls(app: &mut Tern, win: NodeId, connection: Option<(HostId, u64, f64)>)
 	let meta = meta.as_deref().unwrap_or(&ago);
 	let why = failed.as_deref().unwrap_or_default();
 	let keys = tr!("stage.link.held_keys", count = count);
+	let (status, detail) = if failing {
+		(name.into(), tr!("widgets.cards_network.offline"))
+	} else {
+		(tr!("prefs.host.reconnecting"), ago.as_str().into())
+	};
 	let ui = &mut app.ui;
 	let fails_now = failing && !ui.has_class(top, "lk-bad");
 	ui.toggle_class(app.regions.panel, "lk-lost", host.is_some());
@@ -254,9 +259,9 @@ fn controls(app: &mut Tern, win: NodeId, connection: Option<(HostId, u64, f64)>)
 	ui.toggle_class(top, "lk-bad", failing);
 	ui!(retain ui, sub =>
 		<span class="ph-link" aria-live="polite">
-			<span class="ph-lw">{if failing { name } else { "reconnecting" }}</span>
+			<span class="ph-lw">{status}</span>
 			<span class="ph-ld" aria-hidden="true">" · "</span>
-			<span class="ph-lt">{if failing { "offline" } else { ago.as_str() }}</span>
+			<span class="ph-lt">{detail}</span>
 		</span>
 	);
 	ui!(retain ui, win =>

@@ -2694,9 +2694,9 @@ fn handshake_marks_native_only_when_opted_in_and_gates_session_env_on_level() {
 	// allowlisted desktop session snapshot.
 	let (hello_new, follow_new) = run(ClientKind::Window, true, wire::SESSION_ENV_LEVEL, local);
 	assert!(matches!(hello_new, Request::Hello { native: true, .. }), "{hello_new:?}");
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	assert_eq!(follow_new, [Request::SessionEnv(stencil_login::env::desktop_session())]);
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(not(linux_desktop))]
 	assert!(
 		!follow_new
 			.iter()

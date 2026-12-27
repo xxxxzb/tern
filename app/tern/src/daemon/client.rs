@@ -1406,7 +1406,7 @@ impl Client {
 		if let Some(pid) = peer {
 			let _ = shared.daemon_pid.set(pid);
 		}
-		#[cfg(target_os = "linux")]
+		#[cfg(linux_desktop)]
 		if native && version >= wire::SESSION_ENV_LEVEL && identity.acting().method == Method::Local {
 			let vars = stencil_login::env::desktop_session();
 			if kind == ClientKind::Window || !vars.is_empty() {

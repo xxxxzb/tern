@@ -40,6 +40,9 @@ use super::{
 };
 use crate::daemon::remote::pair::{Link, SECRET_LEN, is_pair_link, sample_host};
 
+#[cfg(target_env = "ohos")]
+mod ohos;
+
 const SCAN: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/scan.css");
 
 pub(in crate::view) fn install(app: &mut Tern) {
@@ -180,6 +183,10 @@ enum Read {
 /// Opens the scanner (mounting it the first time) and starts the camera,
 /// asking for the permission first when the app lacks it.
 pub fn open(app: &mut Tern) {
+	#[cfg(target_env = "ohos")]
+	if ohos::request() {
+		return;
+	}
 	if super::phone::on(app) {
 		open_phone(app);
 		return;
@@ -470,6 +477,9 @@ fn mount_phone(app: &mut Tern) -> bool {
 /// it): the sheet shows its confirm card, no camera running. Pair pairs
 /// ([`super::pair::confirmed`]); Cancel closes the sheet. Phone shell only.
 pub fn confirm(app: &mut Tern, url: String) {
+	if app.scan.found.is_some() {
+		return;
+	}
 	mount_phone(app);
 	found(app, url);
 	if let Some(f) = app.scan.found.as_mut() {
@@ -493,6 +503,7 @@ fn sync_phone(app: &mut Tern) {
 	let phase = &app.scan.phase;
 	let found = app.scan.found.as_ref();
 	let live = *phase == Phase::Live || found.is_some();
+	let no_preview = found.is_some() && app.scan.image.is_none();
 	let bad = matches!(phase, Phase::Denied | Phase::Failed(_));
 	let other = app.scan.other;
 	let remaining = found
@@ -505,7 +516,7 @@ fn sync_phone(app: &mut Tern) {
 	let ui = &mut app.ui;
 	ui!(patch ui, parts.page =>
 		<div>
-			<div class="tn-pp-view">
+			<div class="tn-pp-view" hidden={no_preview}>
 				<div ref={&mut feed} class="tn-pp-feed" class:live={live} role="img" aria-label={tr!("stage.scan.camera")}/>
 				<span class="tn-pp-aim" class:live={live && found.is_none()} class:found={found.is_some()} aria-hidden="true"/>
 				<div class="tn-pp-status" class:bad={bad} role="status" hidden={live}>
@@ -541,7 +552,11 @@ fn sync_phone(app: &mut Tern) {
 							<div class="ps-row">
 								<span class="ps-lbl">{tr!("stage.scan.code")}</span>
 								<span ref={&mut left} class="ps-val tn-pp-left" class:out={expired}>
-									{if expired { tr!("stage.scan.expired").into_owned() } else { format!("{}:{:02} left", rest / 60, rest % 60) }}
+									{if expired {
+										tr!("stage.scan.expired").into_owned()
+									} else {
+										tr!("files_carly.pair_sheet.expires_in_time", time = format!("{}:{:02}", rest / 60, rest % 60))
+									}}
 								</span>
 							</div>
 						}

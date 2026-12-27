@@ -85,7 +85,7 @@ pub mod docs;
 mod exec;
 pub mod files;
 pub mod filetree;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod firstrun;
 pub mod github;
 pub mod gitinfo;
@@ -95,7 +95,7 @@ pub mod gitwatch;
 pub mod gpu;
 pub mod i18n;
 pub mod inbox;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod launch_guard;
 pub mod layout;
 pub mod limits;
@@ -140,7 +140,7 @@ pub mod ssh;
 #[cfg(native)]
 pub mod syntaxes;
 pub mod themes;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 pub mod tray;
 pub mod unwind;
 #[cfg(desktop)]
@@ -287,4 +287,72 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn android_main(activity: stencil_platform::android::AndroidApp) {
 	stencil_platform::android::init(activity, c"tern");
 	let _ = view::app::main();
+}
+
+#[cfg(target_env = "ohos")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tern_ohos_init(
+	files: *const std::ffi::c_char,
+	cache: *const std::ffi::c_char,
+	on_failure: extern "C" fn(),
+) {
+	use std::{
+		ffi::{CStr, OsStr},
+		os::unix::ffi::OsStrExt as _,
+		path::Path,
+	};
+
+	if files.is_null() || cache.is_null() {
+		return on_failure();
+	}
+	// SAFETY: the ability lends both NUL-terminated paths for this call.
+	let (files, cache) = unsafe { (CStr::from_ptr(files), CStr::from_ptr(cache)) };
+	let files = OsStr::from_bytes(files.to_bytes());
+	let cache = OsStr::from_bytes(cache.to_bytes());
+	if !Path::new(files).is_absolute() || !Path::new(cache).is_absolute() {
+		return on_failure();
+	}
+	stencil_os::user::set_sandbox(files.to_owned(), cache.to_owned());
+	stencil_platform::ohos::start(
+		|| {
+			// SAFETY: Tern owns this app process. Restrict creation before boot.
+			unsafe { libc::umask(0o077) };
+			if let Err(error) = prepare_config() {
+				tracing::error!(%error, "cannot secure the app configuration directory");
+				return;
+			}
+			let _ = view::app::main();
+		},
+		on_failure,
+	);
+}
+
+#[cfg(target_env = "ohos")]
+fn prepare_config() -> std::io::Result<()> {
+	use std::{fs::Permissions, os::unix::fs::PermissionsExt as _};
+
+	use stencil_os::fs::{open_no_follow, private_dirs};
+
+	let mut dir = stencil_os::user::home().ok_or(std::io::ErrorKind::NotFound)?;
+	// Earlier installs created these directories with a zero umask.
+	for name in [".config", "tern"] {
+		dir.push(name);
+		private_dirs().recursive(true).create(&dir)?;
+		let handle = open_no_follow(&dir, std::fs::File::options().read(true))?;
+		if !handle.metadata()?.is_dir() {
+			return Err(std::io::ErrorKind::NotADirectory.into());
+		}
+		handle.set_permissions(Permissions::from_mode(0o700))?;
+	}
+	Ok(())
+}
+
+#[cfg(target_env = "ohos")]
+static NETWORK_CHANGED: parking_lot::Mutex<Option<bool>> = parking_lot::Mutex::new(None);
+
+#[cfg(target_env = "ohos")]
+#[unsafe(no_mangle)]
+extern "C" fn tern_ohos_network_changed(available: bool) {
+	*NETWORK_CHANGED.lock() = Some(available);
+	stencil_platform::ohos::Proxy.wake();
 }

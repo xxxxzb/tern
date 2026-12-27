@@ -1058,7 +1058,7 @@ mod tests {
 	/// under `dir`, so it can open another window and hand a tab to it; its
 	/// tab bar shows two tabs titled `names`, laid out at t = 1000 ms, and
 	/// their ids.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	fn attached_window(dir: &std::path::Path, names: [&str; 2]) -> (Tern, [u64; 2]) {
 		use std::time::{Duration, Instant};
 
@@ -1421,7 +1421,7 @@ mod tests {
 	}
 
 	/// Whether the drag shows that a release opens a new window.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	fn shows_tearing(app: &Tern) -> bool {
 		let layer = app.tab_drag.layer.expect("a lifted tab");
 		let shows = app.ui.has_class(layer, "tearing");
@@ -1431,7 +1431,7 @@ mod tests {
 
 	/// The window's only tab never leaves it for a fresh shell: let go
 	/// outside, it springs back.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	#[test]
 	fn the_only_tab_released_outside_the_window_springs_back() {
 		let dir = tempfile::tempdir().expect("tmp");
@@ -1453,7 +1453,7 @@ mod tests {
 	}
 
 	/// A tab that can't be handed off springs back when let go outside.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	#[test]
 	fn a_tab_that_cannot_be_handed_off_springs_back() {
 		let dir = tempfile::tempdir().expect("tmp");
@@ -1497,7 +1497,7 @@ mod tests {
 
 	/// A tab let go outside the window away from its list moves whole to a
 	/// new window, its program running on, when the window can open one.
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	#[test]
 	fn a_tab_released_outside_the_window_opens_in_a_new_window() {
 		let dir = tempfile::tempdir().expect("tmp");

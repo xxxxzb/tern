@@ -5,7 +5,7 @@ use stencil_kit::{
 	Select, SelectAction,
 	prefs::{Steps, actions, choice, row, section, segmented, stack, stepper, switch, text},
 };
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use stencil_kit::{Switch, SwitchAction};
 use stencil_ui::{Document, Modifiers, NodeId, Tag, ui};
 use tern_icons::Icon;
@@ -13,7 +13,7 @@ use tern_icons::Icon;
 #[cfg(native)]
 use super::At;
 use super::{TernPrefsModel, kit};
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 use crate::{firstrun::Integration, settings::Renderer, view::hangs};
 use crate::{
 	profile,
@@ -298,7 +298,7 @@ pub fn general(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel
 		|s| s.copy_on_select,
 		|s, v| s.copy_on_select = v,
 	);
-	#[cfg(target_os = "linux")]
+	#[cfg(linux_desktop)]
 	segmented(
 		doc,
 		prefs,
@@ -384,7 +384,7 @@ pub fn general(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel
 	#[cfg(target_os = "macos")]
 	crate::view::webext::section(doc, prefs);
 
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	system(doc, prefs, model);
 	#[cfg(desktop)]
 	crate::view::update::section(doc, prefs, model);
@@ -459,7 +459,7 @@ fn start_folder(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMode
 /// ([`crate::firstrun`]), made or taken back as the switch flips. On
 /// Windows it shows the registration itself: Tern registers there only
 /// when asked.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn system(doc: &mut Document, prefs: kit::Prefs, model: &TernPrefsModel) {
 	let (label, hint) = crate::firstrun::integration_switch();
 	let sec = section(doc, prefs, &stencil_i18n::tr!("prefs.pages.system"));
@@ -503,7 +503,7 @@ fn system(doc: &mut Document, prefs: kit::Prefs, model: &TernPrefsModel) {
 /// A switch in row slot `ctl` for what the system holds rather than a
 /// setting: `on` as read now; a click has `flip` turn it on or off, and
 /// when that says it could not, the switch goes back. Returns the switch.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn system_switch(
 	doc: &mut Document,
 	ctl: NodeId,
@@ -528,7 +528,7 @@ fn system_switch(
 }
 
 /// The hint shown under Sessions › Daemon › Start at login for `read`.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn login_hint(read: &Result<bool, stencil_platform::AgentError>) -> std::borrow::Cow<'static, str> {
 	use stencil_platform::AgentError;
 	match read {
@@ -546,7 +546,7 @@ fn login_hint(read: &Result<bool, stencil_platform::AgentError>) -> std::borrow:
 
 /// Applies a [`stencil_platform::login_agent_registered`] reading to the Start
 /// at login row's switch and hint text.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn apply_login_status(
 	doc: &mut Document,
 	sw: NodeId,
@@ -592,7 +592,7 @@ fn apply_login_status(
 /// (macOS Service Management XPC can block for seconds) and changed off the
 /// UI thread as the switch flips ([`start_at_login`]). A headless session
 /// shows it off.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn login(doc: &mut Document, prefs: kit::Prefs, model: &TernPrefsModel, sec: NodeId) {
 	let label = stencil_i18n::tr!("prefs.pages.start_at_login").into_owned();
 	let default_hint = stencil_i18n::tr!("prefs.pages.the_daemon_starts_when_you_log_in");
@@ -629,7 +629,7 @@ fn login(doc: &mut Document, prefs: kit::Prefs, model: &TernPrefsModel, sec: Nod
 /// Has the system start the daemon at login ([`crate::daemon::LOGIN`]) or
 /// stop doing so on a blocking worker, reverting the switch and showing a
 /// toast if it failed. A headless session changes nothing on the system.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn start_at_login(app: &mut Tern, sw: NodeId, label: String, on: bool) {
 	if app.session.ephemeral() {
 		return;
@@ -681,7 +681,7 @@ fn start_at_login(app: &mut Tern, sw: NodeId, label: String, on: bool) {
 /// What General › System's switch does: it sets
 /// [`settings::Settings::desktop_integration`] (launches ask it) and
 /// integrates; a headless session changes nothing on the system.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", linux_desktop))]
 fn integrate(app: &mut Tern, how: Integration) {
 	let on = how == Integration::Install;
 	super::with_model(&mut app.ui, app.prefs.kit, |m| {
@@ -745,7 +745,7 @@ pub fn terminal(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMode
 		|s, v| s.scrollbar = v,
 	);
 	// Only macOS and Linux trackpads report three fingers moving.
-	if cfg!(any(target_os = "macos", target_os = "linux")) {
+	if cfg!(any(target_os = "macos", linux_desktop)) {
 		switch(
 			doc,
 			prefs,
@@ -1030,7 +1030,7 @@ fn security(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 }
 
 /// Sessions › Daemon's switch, named after where the system puts the icon.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn tray_switch(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel, sec: NodeId) {
 	let (label, place) = if cfg!(target_os = "macos") {
 		("prefs.pages.show_menu_bar", "prefs.pages.in_menu_bar")
@@ -1072,9 +1072,9 @@ pub fn sessions(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMode
 	if !tone.is_empty() {
 		doc.add_class(status, tone);
 	}
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	login(doc, prefs, model, sec);
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	tray_switch(doc, prefs, model, sec);
 	if let Some(socket) = crate::daemon::socket_path() {
 		value(
@@ -1351,13 +1351,13 @@ fn omp_folder(doc: &mut Document, prefs: kit::Prefs, model: &TernPrefsModel, sec
 
 /// What "Drawing with" says when the CPU renderer was asked for but the
 /// system has none: what to install on Linux.
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 fn cpu_missing_hint() -> std::borrow::Cow<'static, str> {
 	stencil_i18n::tr!("prefs.pages.cpu_missing_linux")
 }
 /// What "Drawing with" says when the CPU renderer was asked for but the
 /// system has none.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(linux_desktop))]
 fn cpu_missing_hint() -> std::borrow::Cow<'static, str> {
 	stencil_i18n::tr!("prefs.pages.cpu_missing")
 }
@@ -1372,7 +1372,7 @@ fn cpu_missing_hint() -> std::borrow::Cow<'static, str> {
 /// ([`super::appearance`]).
 fn rendering(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 	let sec = section(doc, prefs, &stencil_i18n::tr!("prefs.pages.rendering"));
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	renderer(doc, prefs, model, sec);
 	#[cfg(target_os = "android")]
 	switch(
@@ -1416,7 +1416,7 @@ fn rendering(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) 
 		};
 		value(doc, prefs, sec, &stencil_i18n::tr!("prefs.pages.drawing_with"), &hint, &text);
 	}
-	#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+	#[cfg(desktop)]
 	hung_gpus(doc, prefs, model, sec);
 	switch(
 		doc,
@@ -1489,7 +1489,7 @@ fn rendering(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) 
 
 /// The Renderer choice (no CPU renderer on macOS), and once it changed, a
 /// Restart button to apply it.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn renderer(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel, sec: NodeId) {
 	segmented(
 		doc,
@@ -1530,7 +1530,7 @@ fn renderer(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel, s
 
 /// The GPUs that stopped responding while Tern drew, with a button to
 /// forget them ([`hangs`]).
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg(desktop)]
 fn hung_gpus(doc: &mut Document, prefs: kit::Prefs, model: &TernPrefsModel, sec: NodeId) {
 	let hung = &model.hung_gpus;
 	if hung.is_empty() {
