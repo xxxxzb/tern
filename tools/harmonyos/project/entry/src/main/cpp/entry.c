@@ -1,5 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "stencil.h"
+#ifdef TERN_REMOTE
+#include "remote.h"
+#endif
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include <limits.h>
 #include <napi/native_api.h>
@@ -147,6 +150,9 @@ static void release_handler(void *env) {
     }
     pthread_mutex_unlock(&failure_lock);
     if (previous) {
+#ifdef TERN_REMOTE
+        release_scanner();
+#endif
         napi_release_threadsafe_function(previous, napi_tsfn_abort);
     }
 }
@@ -189,7 +195,11 @@ static napi_value init(napi_env env, napi_callback_info info) {
     failure_env = env;
     failure_handler = handler;
     pthread_mutex_unlock(&failure_lock);
+#ifdef TERN_REMOTE
+    tern_ohos_init(files, cache, startup_failed);
+#else
     stencil_ohos_init(files, cache, startup_failed);
+#endif
     return NULL;
 }
 
@@ -305,6 +315,12 @@ static napi_value register_entry(napi_env env, napi_value exports) {
         napi_throw_error(env, NULL, "Could not export Stencil methods");
         return NULL;
     }
+#ifdef TERN_REMOTE
+    if (!register_remote(env, exports)) {
+        napi_throw_error(env, NULL, "Could not export Tern methods");
+        return NULL;
+    }
+#endif
     return exports;
 }
 

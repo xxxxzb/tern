@@ -752,6 +752,29 @@ stencil-ohos:
 check-stencil-ohos:
     source tools/harmonyos/env.sh && cargo check --locked --target "$ohos_target" -p stencil-ohos
 
+# Build the remote-only ARM64 phone client.
+[group('harmonyos')]
+tern-harmonyos:
+    tools/harmonyos/build.sh tern
+
+# Typecheck the remote client without linking or signing.
+[group('harmonyos')]
+check-tern-harmonyos:
+    source tools/harmonyos/env.sh && cargo check --locked --lib --no-default-features --target "$ohos_target" -p tern
+
+# Show a one-time Tern code with the Mac's local IPv4 address.
+[macos]
+[group('harmonyos')]
+pair-tern-harmonyos:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    interface=${TERN_LAN_INTERFACE:-$(networksetup -listallhardwareports | awk '/^Hardware Port: Wi-Fi$/ {getline; print $2}')}
+    if [[ -z $interface ]] || ! ip=$(ipconfig getifaddr "$interface"); then
+        echo "Set TERN_LAN_INTERFACE to the Mac's network interface with a local IPv4 address." >&2
+        exit 1
+    fi
+    tern remote pair | xcrun swift tools/harmonyos/pair.swift "$ip"
+
 # ---------------------------------------------------------------------------
 # Android
 # ---------------------------------------------------------------------------

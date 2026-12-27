@@ -12,24 +12,42 @@ fail() {
 for tool in cargo jq ohpm hvigorw java rsync unzip "$CC_aarch64_unknown_linux_ohos" "$ohos_llvm"/llvm-{strip,readelf,nm}; do
 	command -v "$tool" >/dev/null || fail "Missing $tool. Check DEVECO_HOME and the Native SDK."
 done
+package=${1:-stencil-ohos}
+rust=(--locked --lib --target "$ohos_target" -p "$package")
+case "$package" in
+stencil-ohos)
+	name=stencil_ohos
+	entries=(stencil_ohos_init)
+	;;
+tern)
+	name=tern
+	rust+=(--no-default-features --crate-type cdylib)
+	entries=(tern_ohos_init tern_ohos_network_changed stencil_ohos_set_scanner stencil_ohos_open_url)
+	;;
+*) fail "Unknown HarmonyOS package: $package" ;;
+esac
+soname="lib$name.so"
 library=$(
-	cargo rustc --locked --lib --target "$ohos_target" -p stencil-ohos --message-format=json-render-diagnostics -- \
-		-C link-arg=-Wl,-z,defs,-soname,libstencil_ohos.so |
-		jq -r 'select(.reason == "compiler-artifact" and .target.name == "stencil_ohos")
-			| .filenames[] | select(endswith("/libstencil_ohos.so"))'
+	cargo rustc "${rust[@]}" --message-format=json-render-diagnostics -- \
+		-C "link-arg=-Wl,-z,defs,-soname,$soname" |
+		jq -r --arg name "$name" --arg lib "/$soname" 'select(.reason == "compiler-artifact" and .target.name == $name)
+			| .filenames[] | select(endswith($lib))'
 )
-[[ -s $library ]] || fail "Expected one Cargo artifact for libstencil_ohos.so"
+[[ -s $library ]] || fail "Expected one Cargo artifact for $soname"
 
 out="$PWD/target/harmonyos"
 mkdir -p "$out"
 app=$(mktemp -d "$out/project.XXXXXX")
 rsync -a --exclude-from=tools/harmonyos/project/.gitignore tools/harmonyos/project/ "$app/"
+if [[ $package == tern ]]; then
+	rsync -a --exclude-from=tools/harmonyos/project/.gitignore tools/harmonyos/remote/ "$app/"
+fi
 libs="$app/entry/libs/arm64-v8a"
 mkdir -p "$libs" "$app/AppScope/resources/base/media" "$app/entry/src/main/resources/rawfile"
 cp app/tern/assets/icon/web/icon-192.png "$app/AppScope/resources/base/media/stencil.png"
 cp LICENSE THIRD-PARTY-NOTICES.txt "$app/entry/src/main/resources/rawfile/"
-"$ohos_llvm/llvm-strip" --strip-unneeded -o "$libs/libstencil_ohos.so" "$library"
-if "$ohos_llvm/llvm-readelf" -d "$libs/libstencil_ohos.so" | grep -F 'Shared library: [libc++_shared.so]' >/dev/null; then
+"$ohos_llvm/llvm-strip" --strip-unneeded -o "$libs/$soname" "$library"
+if "$ohos_llvm/llvm-readelf" -d "$libs/$soname" | grep -F 'Shared library: [libc++_shared.so]' >/dev/null; then
 	cp "$OHOS_NDK_HOME/llvm/lib/aarch64-linux-ohos/libc++_shared.so" "$libs/"
 fi
 
@@ -53,16 +71,19 @@ for lib in libentry.so "$libs"/*.so; do
 		END { exit !(elf64 && shared && arm64) }
 	' || fail "Expected ARM64 shared library: $lib"
 done
-"$ohos_llvm/llvm-readelf" -d "$check/libentry.so" | grep -F 'Shared library: [libstencil_ohos.so]' >/dev/null ||
-	fail "libentry.so must link against libstencil_ohos.so by name"
+"$ohos_llvm/llvm-readelf" -d "$check/libentry.so" | grep -F "Shared library: [$soname]" >/dev/null ||
+	fail "libentry.so must link against $soname by name"
 
-printf 'stencil_ohos_%s\n' init config foreground insets surface_created surface_changed surface_destroyed \
-	touch key window_focus keyboard keyboard_end back low_memory locale | sort >"$check/expected"
+{
+	printf '%s\n' "${entries[@]}"
+	printf 'stencil_ohos_%s\n' config foreground insets surface_created surface_changed surface_destroyed \
+		touch key window_focus keyboard keyboard_end back low_memory locale
+} | sort >"$check/expected"
 "$ohos_llvm/llvm-nm" -D -j --undefined-only "$check/libentry.so" | awk '/^(stencil|tern)_ohos_/' | sort >"$check/imports"
-"$ohos_llvm/llvm-nm" -D -j --defined-only "$check/libstencil_ohos.so" | awk '/^(stencil|tern)_ohos_/' | sort >"$check/exports"
+"$ohos_llvm/llvm-nm" -D -j --defined-only "$check/$soname" | awk '/^(stencil|tern)_ohos_/' | sort >"$check/exports"
 diff -u "$check/expected" "$check/imports"
 diff -u "$check/expected" "$check/exports"
 
-cp "$hap" "$out/stencil-ohos-unsigned.hap"
-echo "Unsigned HAP: $out/stencil-ohos-unsigned.hap"
+cp "$hap" "$out/$package-unsigned.hap"
+echo "Unsigned HAP: $out/$package-unsigned.hap"
 echo "DevEco project: $app"

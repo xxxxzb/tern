@@ -1,0 +1,6 @@
+{
+  "string": [
+    { "name": "invalid_code", "value": "Scan the pairing code shown by Tern on your computer." },
+    { "name": "scan_failed", "value": "Could not scan the QR code. Try again." }
+  ]
+}

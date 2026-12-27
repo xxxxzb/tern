@@ -1,0 +1,6 @@
+{
+  "string": [
+    { "name": "invalid_code", "value": "请扫描电脑上 Tern 显示的配对二维码。" },
+    { "name": "scan_failed", "value": "扫码失败，请重试。" }
+  ]
+}

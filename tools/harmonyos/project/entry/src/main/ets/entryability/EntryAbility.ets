@@ -7,7 +7,7 @@ import stencil from 'libentry.so';
 
 export default class EntryAbility extends UIAbility {
   private keyboard?: KeyboardWindow;
-  private main?: window.Window;
+  protected main?: window.Window;
 
   onCreate(): void {
     stencil.locale(i18n.System.getSystemLanguage(), i18n.System.is24HourClock());
