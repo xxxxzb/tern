@@ -626,6 +626,52 @@ fn the_composer_spellchecks_unless_autocorrect_is_off() {
 }
 
 #[test]
+fn a_keyboard_keeps_the_last_input_row_in_view_without_resizing_the_program() {
+	<stencil_effects::Effects as stencil_ui::Plugin>::register();
+	<stencil_kit::Kit as stencil_ui::Plugin>::register();
+	let mut doc = Document::new();
+	doc.add_compiled(&SHEET);
+	doc.set_viewport(800.0, 600.0, 1.0);
+	let body = doc.body();
+	let mut screen = stencil_term::Screen::new(80, 24);
+	screen.feed(b"\x1b[24;1H$ ");
+	let term = Terminal::remote(screen, Silent, &stencil_term::Inbox::new());
+	let handle = GridHandle::mount(&mut doc, body, Rc::new(RefCell::new(term)));
+	handle.with_grid(&mut doc, |grid, doc| {
+		grid.adopt_cell(doc, Cell(Metrics { font: 13, w: 8.0, h: 17.0, advance: 8.0 }));
+	});
+	handle.focus(&mut doc);
+	for height in [440_u16, 310, 180, 310, 440] {
+		doc.begin_layout_batch();
+		doc.style(handle.root())
+			.set(P::Width, Length::Px(800.0))
+			.set(P::Height, Length::Px(f32::from(height)));
+		doc.update(doc.now);
+		doc.finish_layout(|doc| {
+			handle
+				.with(doc, |grid, doc, term| {
+					let term = term.expect("terminal");
+					let fit = grid.fit_keyboard(doc);
+					assert!(fit.resize.is_none());
+					if fit.draw || !grid.laid_out(doc) {
+						grid.draw(doc, term);
+					}
+					assert_eq!(term.screen().rows(), 24);
+				})
+				.expect("mounted");
+		});
+		doc.update(doc.now);
+		let input = handle.get(&doc).unwrap().input();
+		let row = doc.rect(input).raw().y - doc.rect(handle.root()).raw().y;
+		assert!(row > 0. && row + 17. <= f32::from(height), "caret at {row} in {height}");
+	}
+	handle.with_grid(&mut doc, |grid, doc| {
+		assert!(grid.fit_viewport(doc).draw, "reset the keyboard viewport");
+		assert!(!grid.fit_viewport(doc).draw, "settled at the normal viewport");
+	});
+}
+
+#[test]
 fn the_input_field_follows_the_cursor() {
 	<stencil_effects::Effects as stencil_ui::Plugin>::register();
 	<stencil_kit::Kit as stencil_ui::Plugin>::register();
