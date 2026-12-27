@@ -15,7 +15,7 @@ use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 #[cfg(desktop)]
 use stencil_thread::{Builder, Qos, Wake};
-#[cfg(not(any(target_os = "macos", wasm, target_os = "ios", target_os = "android")))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 use sysinfo::Networks;
 #[cfg(desktop)]
 use sysinfo::{CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
@@ -170,7 +170,7 @@ fn tasks() -> Option<Tasks> {
 
 /// The running and total threads `/proc/loadavg` lists (`0.20 0.18 0.12
 /// 1/80 11206`).
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 fn tasks() -> Option<Tasks> {
 	let text = std::fs::read_to_string("/proc/loadavg").ok()?;
 	let (running, threads) = text.split_whitespace().nth(3)?.split_once('/')?;
@@ -182,13 +182,7 @@ fn tasks() -> Option<Tasks> {
 }
 
 /// Elsewhere the counts stay unknown.
-#[cfg(not(any(
-	target_os = "macos",
-	target_os = "linux",
-	wasm,
-	target_os = "ios",
-	target_os = "android"
-)))]
+#[cfg(all(desktop, not(any(target_os = "macos", linux_desktop))))]
 const fn tasks() -> Option<Tasks> {
 	None
 }
@@ -397,7 +391,7 @@ fn network_totals() -> (u64, u64) {
 }
 
 /// Whether an interface only loops back: named so, or all its addresses are.
-#[cfg(not(any(target_os = "macos", wasm, target_os = "ios", target_os = "android")))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 fn loopback(name: &str, mut addrs: impl Iterator<Item = std::net::IpAddr>) -> bool {
 	if name == "lo" || name == "lo0" || name.contains("Loopback") {
 		return true;

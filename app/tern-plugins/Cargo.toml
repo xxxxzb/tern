@@ -56,12 +56,12 @@ winnow.workspace = true
 # `tern.fetch`: blocking HTTP/1.1, one thread per request.
 ureq.workspace = true
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android", target_env = "ohos")))'.dependencies]
 flume.workspace = true
 
 # Watching the children of `tern.process.run` a daemon handover passed on:
 # reaping and killing them by pid.
-[target.'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))'.dependencies]
+[target.'cfg(all(unix, not(any(target_os = "ios", target_os = "android", target_env = "ohos"))))'.dependencies]
 libc.workspace = true
 
 [features]

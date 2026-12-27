@@ -77,14 +77,14 @@ mod stream;
 mod synthetic;
 pub mod translate;
 
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(any(windows, test))]
 mod win;
 
-#[cfg(target_os = "linux")]
+#[cfg(linux_desktop)]
 pub use linux::hold_restores;
 pub use mirror::{Mirror, Region};
 #[cfg(desktop)]

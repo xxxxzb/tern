@@ -10,6 +10,7 @@ ohos_llvm="$OHOS_NDK_HOME/llvm/bin"
 export CC_aarch64_unknown_linux_ohos="$ohos_llvm/$ohos_target-clang"
 export CXX_aarch64_unknown_linux_ohos="$ohos_llvm/$ohos_target-clang++"
 export CXXSTDLIB_aarch64_unknown_linux_ohos=c++_shared
+export LUAU_CXXFLAGS="${LUAU_CXXFLAGS:--stdlib=libc++}"
 export AR_aarch64_unknown_linux_ohos="$ohos_llvm/llvm-ar"
 export RANLIB_aarch64_unknown_linux_ohos="$ohos_llvm/llvm-ranlib"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$CC_aarch64_unknown_linux_ohos"

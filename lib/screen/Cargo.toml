@@ -25,7 +25,7 @@ tracing.workspace = true
 
 # Hosting a screen: the session engine's thread, its queues and the pool that
 # encodes big frames.
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android", target_env = "ohos")))'.dependencies]
 flume.workspace = true
 # Accessibility permission for input posting and system sound capture.
 stencil-platform = { workspace = true, features = ["audio"] }
@@ -52,7 +52,7 @@ libc.workspace = true
 windows.workspace = true
 
 # Linux hosts: X11, and Wayland through the desktop portal over PipeWire.
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 stencil-filetype.workspace = true
 futures-core.workspace = true
 libc.workspace = true
@@ -67,7 +67,7 @@ zbus.workspace = true
 
 # The tests' stand-in for the session bus serves the portal peer to peer, and
 # subscribes to a client's calls before it can miss one (`bus-impl`).
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dev-dependencies]
 zbus = { workspace = true, features = ["bus-impl"] }
 
 [build-dependencies]

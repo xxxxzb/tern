@@ -53,7 +53,7 @@ tracing.workspace = true
 # The Console's Luau VM (mlua has no wasm32-unknown-unknown backend).
 mlua = { workspace = true, optional = true }
 
-[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), windows))'.dependencies]
 ciborium = "0.2.2"
 stencil-harness.workspace = true
 stencil-image.workspace = true

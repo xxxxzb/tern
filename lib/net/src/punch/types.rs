@@ -314,18 +314,15 @@ impl PunchConfig {
 	/// Defaults for a host that accepts connections.
 	pub const fn for_server() -> Self {
 		Self {
-			stun_servers: None,
-			portmap: true,
-			allow_relay_fallback: true,
-			max_concurrent_punches: 16,
+			stun_servers:              None,
+			portmap:                   true,
+			allow_relay_fallback:      true,
+			max_concurrent_punches:    16,
 			max_concurrent_port_guess: 2,
-			tier2_delay: Duration::from_millis(700),
-			tier3_delay: Duration::from_secs(2),
-			#[cfg(any(target_os = "ios", target_os = "android"))]
-			port_guess_sockets: 64,
-			#[cfg(not(any(target_os = "ios", target_os = "android")))]
-			port_guess_sockets: 256,
-			force_nat: None,
+			tier2_delay:               Duration::from_millis(700),
+			tier3_delay:               Duration::from_secs(2),
+			port_guess_sockets:        if cfg!(hosts) { 256 } else { 64 },
+			force_nat:                 None,
 		}
 	}
 

@@ -34,7 +34,7 @@ stencil-ui = { workspace = true, features = ["inspect"] }
 stencil-window.workspace = true
 tracing.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), windows))'.dependencies]
 stencil-color.workspace = true
 stencil-film.workspace = true
 stencil-hash.workspace = true

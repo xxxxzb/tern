@@ -8,17 +8,16 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-stencil-i18n.workspace = true
 # The data types cross the session daemon's wire: a remote host's processes.
 serde.workspace = true
 
-# Browsers and iOS have no process table to sample: only the data types build
-# there.
 [build-dependencies]
 stencil-cfg.workspace = true
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
+# Browsers and mobile clients only need the data types for remote processes.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android", target_env = "ohos")))'.dependencies]
 parking_lot.workspace = true
+stencil-i18n.workspace = true
 # `user::Account`: process owners' names.
 stencil-os.workspace = true
 stencil-thread.workspace = true
@@ -26,7 +25,7 @@ sysinfo.workspace = true
 tracing.workspace = true
 
 # Optional NVIDIA driver counters.
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 libloading.workspace = true
 
 # Per-process GPU time and device utilization (IOAccelerator registry entries),
@@ -42,11 +41,12 @@ objc2-io-kit.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+stencil-i18n.workspace = true
 # The monitor tests' handshakes with a sampler thread.
 flume.workspace = true
 
 # Sysfs fixtures for the NVIDIA reader.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dev-dependencies]
 tempfile.workspace = true
 
 [lints]
