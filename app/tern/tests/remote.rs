@@ -238,6 +238,9 @@ const DAEMON_SOCKET: &str = "daemon.sock";
 fn scratch() -> (Scratch, PathBuf) {
 	let tmp = tempfile::tempdir().expect("tmp");
 	let dir = tmp.path().canonicalize().expect("real path");
+	// Relay readiness is reported in the service's interface language.
+	std::fs::create_dir(dir.join("server")).expect("config directory");
+	std::fs::write(dir.join("server/settings.json"), r#"{"language":"en"}"#).expect("settings");
 	(Scratch { _tmp: tmp, socket: dir.join(DAEMON_SOCKET) }, dir)
 }
 
@@ -473,9 +476,16 @@ fn a_host_reached_by_endpoint_id_logs_in_through_the_relay_and_hears_a_restart()
 
 	// A pane's output arrives over the relayed connection.
 	let pane = welcome.ids + 1;
-	let script = "echo \"over $((6*7)) relayed\"; exec sleep 600";
+	let script = r#"
+		echo "over $((6*7)) relayed"
+		read -r a
+		echo "saved $a"
+		while read -r b; do echo "$((a*b))"; done
+	"#;
 	let mut term = client.spawn(spawn(pane, &dir, "/bin/sh", &["-c", script]), Config::default());
 	wait_for(&mut term, "the pane's output", |t| t.contains("over 42 relayed"));
+	term.write(b"173\r");
+	wait_for(&mut term, "the first operand", |t| t.lines().any(|line| line.trim() == "saved 173"));
 
 	// A restart closes the connection saying so: the client reconnects
 	// knowing why rather than after its idle timeout.
@@ -507,6 +517,14 @@ fn a_host_reached_by_endpoint_id_logs_in_through_the_relay_and_hears_a_restart()
 	updates.extend(client.updates());
 	assert!(!updates.contains(&Update::Resync { pane }), "{updates:?}");
 	assert_eq!(server.logged_in(1), 1, "one attempt was enough");
+	term.write(b"29\r");
+	let text = wait_for(&mut term, "the original shell's result", |t| {
+		t.lines().any(|line| line.trim() == "5017")
+	});
+	for expected in ["saved 173", "5017"] {
+		assert_eq!(text.lines().filter(|line| line.trim() == expected).count(), 1);
+	}
+	client.kill(pane);
 	client.detach();
 }
 
@@ -967,10 +985,9 @@ fn a_remote_shell_starting_as_its_window_attaches_gets_the_windows_lens_and_comp
 	authorize(&dir, &[&me]);
 	// The host's own settings have both off: the shell's environment comes
 	// from the window that starts it, whose settings have both on.
-	std::fs::create_dir_all(dir.join("server")).expect("config directory");
 	std::fs::write(
 		dir.join("server/settings.json"),
-		r#"{"command_lenses": false, "native_completion": false}"#,
+		r#"{"language": "en", "command_lenses": false, "native_completion": false}"#,
 	)
 	.expect("settings");
 	let server = serve(&dir, 0);
@@ -1431,17 +1448,30 @@ fn a_host_saved_where_nothing_answers_logs_in_by_another_way_pinned_to_its_key()
 
 #[test]
 fn the_devices_own_key_logs_in_without_an_agent_or_key_files() {
+	use tern::daemon::remote::pair;
+
 	let (_tmp, dir) = scratch();
-	// Whatever the agent and `~/.ssh` hold, the host authorizes only the
-	// device key: the login below proves it is offered and signs.
 	let device = key(&dir.join("id_device"));
 	tern::device::import(&stencil_secrets::secrets(), &dir.join("id_device"))
 		.expect("the device key");
 	std::fs::remove_file(dir.join("id_device")).expect("no key file left");
-	authorize(&dir, &[&device]);
-	let server = serve(&dir, 0);
+	authorize(&dir, &[]);
+	let state = dir.join("state");
+	let server = serve_with(&dir, 0, &["--relay", "none", "--state-dir", state.to_str().unwrap()]);
 	let spec = pinned(&dir, &server, None);
-	let opts = Options { auth: Auth::Auto, ..options(&dir, &dir.join("none")) };
+	let now = jiff::Timestamp::now().as_second();
+	let offer = pair::mint(&state, now).expect("one-time code");
+	let mut opts = Options {
+		auth: Auth::Auto,
+		pair: Some(offer.secret),
+		every: true,
+		..options(&dir, &dir.join("none"))
+	};
+	let (first, _) = connect_with(&spec, &opts).expect("pairs the device");
+	assert!(!pair::pending(&state, &offer.id, now));
+	first.detach();
+
+	opts.pair = None;
 	let (client, welcome) = connect_with(&spec, &opts).expect("the device key logs in");
 	let hop = welcome.identity.acting();
 	assert_eq!(hop.method, Method::SshKey);
@@ -2135,12 +2165,13 @@ fn phone_renames_connected_and_saved_hosts_sharing_an_ip_without_reconnecting() 
 
 	// Long-press saved row in Settings -> Rename… back to "Production".
 	click(&mut app, saved_prefs_row, PointerButton::Secondary, &mut now);
+	let rename = tern::i18n::t("phone.actions.rename");
 	let menu_rename = app
 		.ui
 		.query_all(".pop .mi")
 		.expect("selector")
 		.into_iter()
-		.find(|&n| app.ui.text_content(n).contains("Rename"))
+		.find(|&n| app.ui.text_content(n).contains(rename.as_ref()))
 		.expect("Rename item in saved host Settings menu");
 	click(&mut app, menu_rename, PointerButton::Primary, &mut now);
 	commit_rename(&mut app, "Production EU", "Production", &mut now);
@@ -2155,7 +2186,7 @@ fn phone_renames_connected_and_saved_hosts_sharing_an_ip_without_reconnecting() 
 		.query_all(".pop .mi")
 		.expect("selector")
 		.into_iter()
-		.find(|&n| app.ui.text_content(n).contains("Rename"))
+		.find(|&n| app.ui.text_content(n).contains(rename.as_ref()))
 		.expect("Rename item in connected host Settings menu");
 	click(&mut app, menu_rename, PointerButton::Primary, &mut now);
 	commit_rename(&mut app, "Staging", "Staging East", &mut now);
